@@ -1,0 +1,29 @@
+name: AllianceCore
+version: 1.0.0
+main: ru.alliancegroup.alliancecore.AllianceCore
+api-version: '1.21'
+author: AllianceGroup
+description: Home and spawn commands for the Alliance server.
+
+commands:
+  spawn:
+    description: Teleport to the server spawn.
+    usage: /spawn
+  setspawn:
+    description: Set the server spawn.
+    usage: /setspawn
+    permission: alliancecore.setspawn
+  sethome:
+    description: Save your home location.
+    usage: /sethome
+  home:
+    description: Teleport to your home.
+    usage: /home
+  delhome:
+    description: Delete your home.
+    usage: /delhome
+
+permissions:
+  alliancecore.setspawn:
+    description: Allows setting the server spawn.
+    default: op
