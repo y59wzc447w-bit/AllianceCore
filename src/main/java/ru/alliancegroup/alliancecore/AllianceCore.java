@@ -1,130 +1,217 @@
 package ru.alliancegroup.alliancecore;
 
+import net.milkbowl.vault.economy.Economy;
 import org.bukkit.Bukkit;
 import org.bukkit.Location;
 import org.bukkit.World;
+import org.bukkit.Material;
 import org.bukkit.command.Command;
 import org.bukkit.command.CommandSender;
 import org.bukkit.configuration.ConfigurationSection;
 import org.bukkit.entity.Player;
+import org.bukkit.event.EventHandler;
+import org.bukkit.event.Listener;
+import org.bukkit.event.inventory.InventoryClickEvent;
+import org.bukkit.event.player.PlayerJoinEvent;
+import org.bukkit.inventory.Inventory;
+import org.bukkit.inventory.InventoryHolder;
+import org.bukkit.inventory.ItemStack;
+import org.bukkit.inventory.meta.ItemMeta;
+import org.bukkit.plugin.RegisteredServiceProvider;
 import org.bukkit.plugin.java.JavaPlugin;
 
-public final class AllianceCore extends JavaPlugin {
+import java.util.*;
 
-    @Override
-    public void onEnable() {
+public final class AllianceCore extends JavaPlugin implements Listener {
+    private Economy economy;
+    private final Map<UUID, UUID> teleportRequests = new HashMap<>();
+
+    @Override public void onEnable() {
         saveDefaultConfig();
+        getServer().getPluginManager().registerEvents(this, this);
+        if (Bukkit.getPluginManager().getPlugin("Vault") != null) {
+            RegisteredServiceProvider<Economy> provider = getServer().getServicesManager().getRegistration(Economy.class);
+            if (provider != null) economy = provider.getProvider();
+        }
         getLogger().info("AllianceCore v" + getPluginMeta().getVersion() + " enabled.");
+        if (economy == null) getLogger().warning("Vault economy not found. Auction House transactions are disabled.");
     }
 
-    @Override
-    public void onDisable() {
-        saveConfig();
+    @Override public void onDisable() { saveConfig(); }
+
+    @EventHandler public void onJoin(PlayerJoinEvent event) {
+        if (economy == null) return;
+        String path = "auction.pending-payments." + event.getPlayer().getUniqueId();
+        double amount = getConfig().getDouble(path, 0);
+        if (amount > 0) {
+            economy.depositPlayer(event.getPlayer(), amount);
+            getConfig().set(path, null);
+            saveConfig();
+            event.getPlayer().sendMessage("§aТебе начислено §e" + economy.format(amount) + " §aза продажи на аукционе.");
+        }
     }
 
-    @Override
-    public boolean onCommand(CommandSender sender, Command command, String label, String[] args) {
-        String commandName = command.getName().toLowerCase();
-
-        if (commandName.equals("setspawn")) {
-            if (!(sender instanceof Player player)) {
-                sender.sendMessage("Эту команду может выполнить только игрок.");
-                return true;
-            }
-            if (!player.hasPermission("alliancecore.setspawn")) {
-                player.sendMessage("§cНедостаточно прав.");
-                return true;
-            }
-
-            saveLocation("spawn", player.getLocation());
-            player.sendMessage("§aСпавн сервера установлен!");
-            return true;
+    @Override public boolean onCommand(CommandSender sender, Command command, String label, String[] args) {
+        String name = command.getName().toLowerCase(Locale.ROOT);
+        if (name.equals("setspawn")) {
+            if (!(sender instanceof Player p)) { sender.sendMessage("Эту команду может выполнить только игрок."); return true; }
+            if (!p.hasPermission("alliancecore.setspawn")) { p.sendMessage("§cНедостаточно прав."); return true; }
+            saveLocation("spawn", p.getLocation()); p.sendMessage("§aСпавн сервера установлен!"); return true;
         }
-
-        if (commandName.equals("spawn")) {
-            if (!(sender instanceof Player player)) {
-                sender.sendMessage("Эту команду может выполнить только игрок.");
-                return true;
-            }
-
-            Location spawn = loadLocation("spawn");
-            if (spawn == null) {
-                player.sendMessage("§cСпавн не установлен. Попроси администратора выполнить /setspawn.");
-                return true;
-            }
-
-            player.teleport(spawn);
-            player.sendMessage("§aТы телепортирован на спавн.");
-            return true;
+        if (name.equals("spawn")) {
+            if (!(sender instanceof Player p)) { sender.sendMessage("Эту команду может выполнить только игрок."); return true; }
+            Location loc = loadLocation("spawn");
+            if (loc == null) { p.sendMessage("§cСпавн не установлен. Попроси администратора выполнить /setspawn."); return true; }
+            p.teleport(loc); p.sendMessage("§aТы телепортирован на спавн."); return true;
         }
-
-        if (!(sender instanceof Player player)) {
-            sender.sendMessage("Эту команду может выполнить только игрок.");
-            return true;
-        }
-
-        String homePath = "homes." + player.getUniqueId() + ".home";
-
-        switch (commandName) {
-            case "sethome" -> {
-                saveLocation(homePath, player.getLocation());
-                player.sendMessage("§aТвой дом сохранён!");
-            }
+        if (!(sender instanceof Player p)) { sender.sendMessage("Эту команду может выполнить только игрок."); return true; }
+        switch (name) {
+            case "sethome" -> { saveLocation("homes." + p.getUniqueId() + ".home", p.getLocation()); p.sendMessage("§aТвой дом сохранён!"); }
             case "home" -> {
-                Location home = loadLocation(homePath);
-                if (home == null) {
-                    player.sendMessage("§cДом не установлен. Используй /sethome.");
-                    return true;
-                }
-                player.teleport(home);
-                player.sendMessage("§aТы телепортирован домой.");
+                Location loc = loadLocation("homes." + p.getUniqueId() + ".home");
+                if (loc == null) { p.sendMessage("§cДом не установлен. Используй /sethome."); return true; }
+                p.teleport(loc); p.sendMessage("§aТы телепортирован домой.");
             }
             case "delhome" -> {
-                if (!getConfig().contains(homePath)) {
-                    player.sendMessage("§cУ тебя нет установленного дома.");
-                    return true;
-                }
-                getConfig().set(homePath, null);
-                saveConfig();
-                player.sendMessage("§eТвой дом удалён.");
+                String path = "homes." + p.getUniqueId() + ".home";
+                if (!getConfig().contains(path)) { p.sendMessage("§cУ тебя нет установленного дома."); return true; }
+                getConfig().set(path, null); saveConfig(); p.sendMessage("§eТвой дом удалён.");
             }
-            default -> {
-                return false;
+            case "tpa" -> {
+                if (args.length != 1) { p.sendMessage("§eИспользование: /tpa <игрок>"); return true; }
+                Player target = Bukkit.getPlayerExact(args[0]);
+                if (target == null) { p.sendMessage("§cИгрок не найден или не в сети."); return true; }
+                if (target.equals(p)) { p.sendMessage("§cНельзя отправить запрос самому себе."); return true; }
+                teleportRequests.put(target.getUniqueId(), p.getUniqueId());
+                p.sendMessage("§aЗапрос отправлен игроку §f" + target.getName());
+                target.sendMessage("§e" + p.getName() + " §fхочет телепортироваться к тебе. §a/tpaccept §7или §c/tpdeny");
+                Bukkit.getScheduler().runTaskLater(this, () -> {
+                    if (Objects.equals(teleportRequests.get(target.getUniqueId()), p.getUniqueId())) {
+                        teleportRequests.remove(target.getUniqueId());
+                        if (p.isOnline()) p.sendMessage("§cЗапрос на телепортацию истёк.");
+                        if (target.isOnline()) target.sendMessage("§cЗапрос от " + p.getName() + " истёк.");
+                    }
+                }, 1200L);
+            }
+            case "tpaccept" -> {
+                UUID id = teleportRequests.remove(p.getUniqueId());
+                Player requester = id == null ? null : Bukkit.getPlayer(id);
+                if (requester == null) { p.sendMessage("§cНет активных запросов."); return true; }
+                requester.teleport(p.getLocation());
+                requester.sendMessage("§aЗапрос принят! Ты телепортирован к §f" + p.getName());
+                p.sendMessage("§aТы принял запрос от §f" + requester.getName());
+            }
+            case "tpdeny" -> {
+                UUID id = teleportRequests.remove(p.getUniqueId());
+                Player requester = id == null ? null : Bukkit.getPlayer(id);
+                if (requester == null) { p.sendMessage("§cНет активных запросов."); return true; }
+                requester.sendMessage("§cИгрок " + p.getName() + " отклонил запрос.");
+                p.sendMessage("§eЗапрос отклонён.");
+            }
+            case "ah" -> {
+                if (args.length == 0) { openAuction(p); return true; }
+                if (!args[0].equalsIgnoreCase("sell") || args.length != 2) {
+                    p.sendMessage("§eИспользование: /ah или /ah sell <цена>"); return true;
+                }
+                if (economy == null) { p.sendMessage("§cУстанови Vault и плагин экономики для аукциона."); return true; }
+                double price;
+                try { price = Double.parseDouble(args[1]); }
+                catch (NumberFormatException ex) { p.sendMessage("§cЦена должна быть числом."); return true; }
+                if (!Double.isFinite(price) || price <= 0) { p.sendMessage("§cЦена должна быть больше 0."); return true; }
+                ItemStack hand = p.getInventory().getItemInMainHand();
+                if (hand.getType() == Material.AIR) { p.sendMessage("§cВозьми предмет в основную руку."); return true; }
+                int id = getConfig().getInt("auction.next-id", 1);
+                String path = "auction.listings." + id;
+                getConfig().set(path + ".owner", p.getUniqueId().toString());
+                getConfig().set(path + ".seller", p.getName());
+                getConfig().set(path + ".price", price);
+                getConfig().set(path + ".item", hand.clone());
+                getConfig().set("auction.next-id", id + 1);
+                p.getInventory().setItemInMainHand(new ItemStack(Material.AIR));
+                saveConfig();
+                p.sendMessage("§aВыставлено за §e" + economy.format(price) + "§a. ID: §f" + id);
             }
         }
-
         return true;
     }
 
-    private void saveLocation(String path, Location location) {
-        getConfig().set(path + ".world", location.getWorld().getName());
-        getConfig().set(path + ".x", location.getX());
-        getConfig().set(path + ".y", location.getY());
-        getConfig().set(path + ".z", location.getZ());
-        getConfig().set(path + ".yaw", location.getYaw());
-        getConfig().set(path + ".pitch", location.getPitch());
-        saveConfig();
+    private void openAuction(Player p) {
+        AuctionHolder holder = new AuctionHolder();
+        Inventory inv = Bukkit.createInventory(holder, 54, "§8Аукцион §7| §f/ah sell <цена>");
+        holder.inventory = inv;
+        ConfigurationSection section = getConfig().getConfigurationSection("auction.listings");
+        if (section != null) {
+            int slot = 0;
+            for (String id : section.getKeys(false)) {
+                if (slot >= 45) break;
+                ItemStack item = section.getItemStack(id + ".item");
+                if (item == null || item.getType() == Material.AIR) continue;
+                ItemStack display = item.clone();
+                ItemMeta meta = display.getItemMeta();
+                if (meta != null) {
+                    List<String> lore = meta.hasLore() && meta.getLore() != null ? new ArrayList<>(meta.getLore()) : new ArrayList<>();
+                    lore.add("§7Продавец: §f" + section.getString(id + ".seller", "???"));
+                    double price = section.getDouble(id + ".price");
+                    lore.add("§7Цена: §e" + (economy == null ? price : economy.format(price)));
+                    lore.add("§aНажми, чтобы купить");
+                    meta.setLore(lore); display.setItemMeta(meta);
+                }
+                inv.setItem(slot, display); holder.listingBySlot.put(slot, id); slot++;
+            }
+        }
+        p.openInventory(inv);
+    }
+
+    @EventHandler public void onAuctionClick(InventoryClickEvent e) {
+        if (!(e.getView().getTopInventory().getHolder() instanceof AuctionHolder holder)) return;
+        e.setCancelled(true);
+        if (!(e.getWhoClicked() instanceof Player buyer) || e.getClickedInventory() != e.getView().getTopInventory()) return;
+        String id = holder.listingBySlot.get(e.getSlot());
+        if (id == null) return;
+        if (economy == null) { buyer.sendMessage("§cЭкономика не подключена."); return; }
+        String path = "auction.listings." + id;
+        if (!getConfig().contains(path)) { buyer.sendMessage("§cЛот уже куплен или удалён."); openAuction(buyer); return; }
+        UUID owner;
+        try { owner = UUID.fromString(getConfig().getString(path + ".owner", "")); }
+        catch (IllegalArgumentException ex) { buyer.sendMessage("§cОшибка владельца лота."); return; }
+        if (owner.equals(buyer.getUniqueId())) { buyer.sendMessage("§cНельзя купить собственный лот."); return; }
+        double price = getConfig().getDouble(path + ".price");
+        if (economy.getBalance(buyer) < price) { buyer.sendMessage("§cНедостаточно денег. Нужно: " + economy.format(price)); return; }
+        ItemStack item = getConfig().getItemStack(path + ".item");
+        if (item == null || item.getType() == Material.AIR) { buyer.sendMessage("§cПредмет лота не найден."); return; }
+        var result = economy.withdrawPlayer(buyer, price);
+        if (!result.transactionSuccess()) { buyer.sendMessage("§cНе удалось списать деньги: " + result.errorMessage); return; }
+        Player seller = Bukkit.getPlayer(owner);
+        if (seller != null) economy.depositPlayer(seller, price);
+        else getConfig().set("auction.pending-payments." + owner, getConfig().getDouble("auction.pending-payments." + owner, 0) + price);
+        getConfig().set(path, null); saveConfig();
+        Map<Integer, ItemStack> leftovers = buyer.getInventory().addItem(item);
+        leftovers.values().forEach(stack -> buyer.getWorld().dropItemNaturally(buyer.getLocation(), stack));
+        buyer.sendMessage("§aТы купил предмет за §e" + economy.format(price) + "§a!");
+        if (seller != null) seller.sendMessage("§aТвой лот №" + id + " куплен за §e" + economy.format(price) + "§a.");
+        openAuction(buyer);
+    }
+
+    private static final class AuctionHolder implements InventoryHolder {
+        Inventory inventory;
+        final Map<Integer, String> listingBySlot = new HashMap<>();
+        @Override public Inventory getInventory() { return inventory; }
+    }
+
+    private void saveLocation(String path, Location loc) {
+        getConfig().set(path + ".world", loc.getWorld().getName());
+        getConfig().set(path + ".x", loc.getX()); getConfig().set(path + ".y", loc.getY());
+        getConfig().set(path + ".z", loc.getZ()); getConfig().set(path + ".yaw", loc.getYaw());
+        getConfig().set(path + ".pitch", loc.getPitch()); saveConfig();
     }
 
     private Location loadLocation(String path) {
         ConfigurationSection section = getConfig().getConfigurationSection(path);
-        if (section == null) {
-            return null;
-        }
-
+        if (section == null) return null;
         String worldName = section.getString("world");
         World world = worldName == null ? null : Bukkit.getWorld(worldName);
-        if (world == null) {
-            return null;
-        }
-
-        return new Location(
-                world,
-                section.getDouble("x"),
-                section.getDouble("y"),
-                section.getDouble("z"),
-                (float) section.getDouble("yaw"),
-                (float) section.getDouble("pitch")
-        );
+        if (world == null) return null;
+        return new Location(world, section.getDouble("x"), section.getDouble("y"), section.getDouble("z"),
+                (float) section.getDouble("yaw"), (float) section.getDouble("pitch"));
     }
 }
