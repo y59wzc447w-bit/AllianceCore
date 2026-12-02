@@ -36,11 +36,14 @@ import java.util.*;
 
 public final class AllianceCore extends JavaPlugin implements Listener {
     private Economy economy;
+    private TabManager tabManager;
     private final Map<UUID, UUID> teleportRequests = new HashMap<>();
 
     @Override public void onEnable() {
         saveDefaultConfig();
         getServer().getPluginManager().registerEvents(this, this);
+        tabManager = new TabManager(this);
+        tabManager.start();
         if (Bukkit.getPluginManager().getPlugin("Vault") != null) {
             RegisteredServiceProvider<Economy> provider = getServer().getServicesManager().getRegistration(Economy.class);
             if (provider != null) economy = provider.getProvider();
@@ -52,6 +55,7 @@ public final class AllianceCore extends JavaPlugin implements Listener {
     @Override public void onDisable() { saveConfig(); }
 
     @EventHandler public void onJoin(PlayerJoinEvent event) {
+        if (tabManager != null) tabManager.updateAll();
         if (economy == null) return;
         String path = "auction.pending-payments." + event.getPlayer().getUniqueId();
         double amount = getConfig().getDouble(path, 0);
