@@ -219,7 +219,7 @@ public final class AllianceCore extends JavaPlugin implements Listener {
     }
 
 
-    // Diamond block creates a protected 15x15x15 claim centered on itself.
+    // Any placed block creates a protected 15x15x15 claim centered on it.
     private static final int CLAIM_RADIUS = 7;
 
     private ConfigurationSection claims() { return getConfig().getConfigurationSection("regions"); }
@@ -284,7 +284,6 @@ public final class AllianceCore extends JavaPlugin implements Listener {
             player.sendMessage("§cЭто территория другого игрока!");
             return;
         }
-        if (event.getBlockPlaced().getType() != Material.DIAMOND_BLOCK) return;
         if (claimAt(loc) != null) {
             event.setCancelled(true);
             player.sendMessage("§cНельзя разместить регион внутри другого региона.");
@@ -316,7 +315,7 @@ public final class AllianceCore extends JavaPlugin implements Listener {
         getConfig().set(path + ".name", "Регион " + player.getName());
         getConfig().set(path + ".durability", 100); getConfig().set(path + ".maxDurability", 100);
         saveConfig(); updateClaimDisplay(id);
-        player.sendMessage("§aСоздан регион §e15×15×15§a! Прочность: §e100/100");
+        player.sendMessage("§aСоздан регион §e15×15×15§a! Название и прочность отображаются над ядром: §e100/100");
         player.sendMessage("§7ПКМ по ядру с алмазом: +10 прочности. /region name <название>");
     }
 
