@@ -326,15 +326,18 @@ public final class AllianceCore extends JavaPlugin implements Listener {
         String coreId = claimCoreAt(loc);
         if (coreId != null) {
             String path = "regions." + coreId;
-            if (!player.getUniqueId().toString().equals(getConfig().getString(path + ".owner"))) {
-                event.setCancelled(true);
-                player.sendMessage("§cЭто регион игрока " + getConfig().getString(path + ".ownerName", "???") + "!");
-                return;
+            if (player.getUniqueId().toString().equals(getConfig().getString(path + ".owner"))) {
+                removeClaimDisplay(coreId); getConfig().set(path, null); saveConfig();
+                player.sendMessage("§eРегион удалён, защита снята."); return;
             }
-            getConfig().set(path, null);
-            saveConfig();
-            player.sendMessage("§eРегион удалён, защита снята.");
-            return;
+            int hp = getConfig().getInt(path + ".durability", 100) - 1;
+            getConfig().set(path + ".durability", hp);
+            if (hp > 0) {
+                event.setCancelled(true); updateClaimDisplay(coreId);
+                player.sendMessage("§cПрочность ядра: §e" + hp + "§7/§e" + getConfig().getInt(path + ".maxDurability", 100)); return;
+            }
+            removeClaimDisplay(coreId); getConfig().set(path, null); saveConfig();
+            player.sendMessage("§cЯдро разрушено! Регион больше не защищён."); return;
         }
         if (!canBuildInClaim(loc, player.getUniqueId())) {
             event.setCancelled(true);
