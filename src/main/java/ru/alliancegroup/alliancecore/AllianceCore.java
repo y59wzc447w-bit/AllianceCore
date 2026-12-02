@@ -12,6 +12,12 @@ import org.bukkit.entity.Player;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.Listener;
 import org.bukkit.event.inventory.InventoryClickEvent;
+import org.bukkit.event.block.BlockPlaceEvent;
+import org.bukkit.event.block.BlockBreakEvent;
+import org.bukkit.event.block.BlockExplodeEvent;
+import org.bukkit.event.entity.EntityExplodeEvent;
+import org.bukkit.event.player.PlayerInteractEvent;
+import org.bukkit.event.block.Action;
 import org.bukkit.event.player.PlayerJoinEvent;
 import org.bukkit.inventory.Inventory;
 import org.bukkit.inventory.InventoryHolder;
@@ -196,6 +202,125 @@ public final class AllianceCore extends JavaPlugin implements Listener {
         Inventory inventory;
         final Map<Integer, String> listingBySlot = new HashMap<>();
         @Override public Inventory getInventory() { return inventory; }
+    }
+
+
+    // Diamond block creates a protected 15x15x15 claim centered on itself.
+    private static final int CLAIM_RADIUS = 7;
+
+    private ConfigurationSection claims() { return getConfig().getConfigurationSection("regions"); }
+
+    private boolean claimContains(Location loc, String id) {
+        String path = "regions." + id;
+        if (loc.getWorld() == null || !loc.getWorld().getName().equals(getConfig().getString(path + ".world"))) return false;
+        return Math.abs(loc.getBlockX() - getConfig().getInt(path + ".x")) <= CLAIM_RADIUS
+            && Math.abs(loc.getBlockY() - getConfig().getInt(path + ".y")) <= CLAIM_RADIUS
+            && Math.abs(loc.getBlockZ() - getConfig().getInt(path + ".z")) <= CLAIM_RADIUS;
+    }
+
+    private String claimAt(Location loc) {
+        ConfigurationSection section = claims();
+        if (section == null) return null;
+        for (String id : section.getKeys(false)) if (claimContains(loc, id)) return id;
+        return null;
+    }
+
+    private String claimCoreAt(Location loc) {
+        ConfigurationSection section = claims();
+        if (section == null || loc.getWorld() == null) return null;
+        for (String id : section.getKeys(false)) {
+            String path = "regions." + id;
+            if (loc.getWorld().getName().equals(getConfig().getString(path + ".world"))
+                && loc.getBlockX() == getConfig().getInt(path + ".x")
+                && loc.getBlockY() == getConfig().getInt(path + ".y")
+                && loc.getBlockZ() == getConfig().getInt(path + ".z")) return id;
+        }
+        return null;
+    }
+
+    private boolean canBuildInClaim(Location loc, UUID player) {
+        String id = claimAt(loc);
+        return id == null || player.toString().equals(getConfig().getString("regions." + id + ".owner"));
+    }
+
+    @EventHandler public void onClaimPlace(BlockPlaceEvent event) {
+        Location loc = event.getBlockPlaced().getLocation();
+        Player player = event.getPlayer();
+        if (!canBuildInClaim(loc, player.getUniqueId())) {
+            event.setCancelled(true);
+            player.sendMessage("§cЭто территория другого игрока!");
+            return;
+        }
+        if (event.getBlockPlaced().getType() != Material.DIAMOND_BLOCK) return;
+        if (claimAt(loc) != null) {
+            event.setCancelled(true);
+            player.sendMessage("§cНельзя разместить регион внутри другого региона.");
+            return;
+        }
+        ConfigurationSection section = claims();
+        if (section != null) {
+            for (String id : section.getKeys(false)) {
+                String path = "regions." + id;
+                if (!loc.getWorld().getName().equals(getConfig().getString(path + ".world"))) continue;
+                int dx = Math.abs(loc.getBlockX() - getConfig().getInt(path + ".x"));
+                int dy = Math.abs(loc.getBlockY() - getConfig().getInt(path + ".y"));
+                int dz = Math.abs(loc.getBlockZ() - getConfig().getInt(path + ".z"));
+                if (dx <= CLAIM_RADIUS * 2 && dy <= CLAIM_RADIUS * 2 && dz <= CLAIM_RADIUS * 2) {
+                    event.setCancelled(true);
+                    player.sendMessage("§cРегионы не должны пересекаться!");
+                    return;
+                }
+            }
+        }
+        String id = UUID.randomUUID().toString();
+        String path = "regions." + id;
+        getConfig().set(path + ".world", loc.getWorld().getName());
+        getConfig().set(path + ".x", loc.getBlockX());
+        getConfig().set(path + ".y", loc.getBlockY());
+        getConfig().set(path + ".z", loc.getBlockZ());
+        getConfig().set(path + ".owner", player.getUniqueId().toString());
+        getConfig().set(path + ".ownerName", player.getName());
+        saveConfig();
+        player.sendMessage("§aСоздан средний регион §e15×15×15§a!");
+        player.sendMessage("§7Сломай свой центральный алмазный блок, чтобы удалить регион.");
+    }
+
+    @EventHandler public void onClaimBreak(BlockBreakEvent event) {
+        Location loc = event.getBlock().getLocation();
+        Player player = event.getPlayer();
+        String coreId = claimCoreAt(loc);
+        if (coreId != null) {
+            String path = "regions." + coreId;
+            if (!player.getUniqueId().toString().equals(getConfig().getString(path + ".owner"))) {
+                event.setCancelled(true);
+                player.sendMessage("§cЭто регион игрока " + getConfig().getString(path + ".ownerName", "???") + "!");
+                return;
+            }
+            getConfig().set(path, null);
+            saveConfig();
+            player.sendMessage("§eРегион удалён, защита снята.");
+            return;
+        }
+        if (!canBuildInClaim(loc, player.getUniqueId())) {
+            event.setCancelled(true);
+            player.sendMessage("§cЭто территория другого игрока!");
+        }
+    }
+
+    @EventHandler public void onClaimInteract(PlayerInteractEvent event) {
+        if (event.getAction() != Action.RIGHT_CLICK_BLOCK || event.getClickedBlock() == null) return;
+        if (!canBuildInClaim(event.getClickedBlock().getLocation(), event.getPlayer().getUniqueId())) {
+            event.setCancelled(true);
+            event.getPlayer().sendMessage("§cЭто территория другого игрока!");
+        }
+    }
+
+    @EventHandler public void onClaimBlockExplosion(BlockExplodeEvent event) {
+        event.blockList().removeIf(block -> claimAt(block.getLocation()) != null);
+    }
+
+    @EventHandler public void onClaimEntityExplosion(EntityExplodeEvent event) {
+        event.blockList().removeIf(block -> claimAt(block.getLocation()) != null);
     }
 
     private void saveLocation(String path, Location loc) {
