@@ -347,6 +347,25 @@ public final class AllianceCore extends JavaPlugin implements Listener {
 
     @EventHandler public void onClaimInteract(PlayerInteractEvent event) {
         if (event.getAction() != Action.RIGHT_CLICK_BLOCK || event.getClickedBlock() == null) return;
+        String coreId = claimCoreAt(event.getClickedBlock().getLocation());
+        if (coreId != null) {
+            String path = "regions." + coreId; Player player = event.getPlayer();
+            if (player.getUniqueId().toString().equals(getConfig().getString(path + ".owner"))) {
+                ItemStack hand = player.getInventory().getItemInMainHand();
+                if (hand.getType() == Material.DIAMOND) {
+                    int hp = getConfig().getInt(path + ".durability", 100), maxHp = getConfig().getInt(path + ".maxDurability", 100);
+                    if (maxHp >= 1000) player.sendMessage("§eРегион достиг максимума: 1000 прочности.");
+                    else {
+                        int increase = Math.min(10, 1000 - maxHp), newMax = maxHp + increase, newHp = Math.min(newMax, hp + increase);
+                        if (hand.getAmount() <= 1) player.getInventory().setItemInMainHand(new ItemStack(Material.AIR)); else hand.setAmount(hand.getAmount() - 1);
+                        getConfig().set(path + ".durability", newHp); getConfig().set(path + ".maxDurability", newMax);
+                        saveConfig(); updateClaimDisplay(coreId);
+                        player.sendMessage("§aПрочность увеличена! §e" + newHp + "§7/§e" + newMax);
+                    }
+                    event.setCancelled(true); return;
+                }
+            }
+        }
         if (!canBuildInClaim(event.getClickedBlock().getLocation(), event.getPlayer().getUniqueId())) {
             event.setCancelled(true);
             event.getPlayer().sendMessage("§cЭто территория другого игрока!");
