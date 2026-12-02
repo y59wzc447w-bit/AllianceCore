@@ -5,11 +5,14 @@ import org.bukkit.Bukkit;
 import org.bukkit.Location;
 import org.bukkit.World;
 import org.bukkit.Material;
+import org.bukkit.NamespacedKey;
+import org.bukkit.persistence.PersistentDataType;
 import org.bukkit.command.Command;
 import org.bukkit.command.CommandSender;
 import org.bukkit.configuration.ConfigurationSection;
 import org.bukkit.entity.Player;
 import org.bukkit.entity.TextDisplay;
+import org.bukkit.entity.TNTPrimed;
 import org.bukkit.entity.Display;
 import org.bukkit.entity.Entity;
 import org.bukkit.event.EventHandler;
@@ -62,6 +65,19 @@ public final class AllianceCore extends JavaPlugin implements Listener {
 
     @Override public boolean onCommand(CommandSender sender, Command command, String label, String[] args) {
         String name = command.getName().toLowerCase(Locale.ROOT);
+        if (name.equals("dynamitg")) {
+            if (!(sender instanceof Player p)) { sender.sendMessage("Эту команду может выполнить только игрок."); return true; }
+            ItemStack item = new ItemStack(Material.TNT, 1);
+            ItemMeta meta = item.getItemMeta();
+            meta.setDisplayName("§c§lДинамит Г");
+            meta.setLore(List.of("§7Особый динамит AllianceCore", "§eПоставь, чтобы активировать"));
+            meta.getPersistentDataContainer().set(new NamespacedKey(this, "dynamit_g"), PersistentDataType.BYTE, (byte) 1);
+            item.setItemMeta(meta);
+            Map<Integer, ItemStack> leftovers = p.getInventory().addItem(item);
+            leftovers.values().forEach(stack -> p.getWorld().dropItemNaturally(p.getLocation(), stack));
+            p.sendMessage("§aТы получил §c§lДинамит Г§a!");
+            return true;
+        }
         if (name.equals("setspawn")) {
             if (!(sender instanceof Player p)) { sender.sendMessage("Эту команду может выполнить только игрок."); return true; }
             if (!p.hasPermission("alliancecore.setspawn")) { p.sendMessage("§cНедостаточно прав."); return true; }
@@ -276,7 +292,24 @@ public final class AllianceCore extends JavaPlugin implements Listener {
     private void removeClaimDisplay(String id) {
         try { Entity e = Bukkit.getEntity(UUID.fromString(getConfig().getString("regions." + id + ".display", ""))); if (e != null) e.remove(); } catch (IllegalArgumentException ignored) {}
     }
+    @EventHandler public void onDynamitGPlace(BlockPlaceEvent event) {
+        ItemStack held = event.getItemInHand();
+        ItemMeta meta = held.getItemMeta();
+        if (meta == null || !meta.getPersistentDataContainer().has(new NamespacedKey(this, "dynamit_g"), PersistentDataType.BYTE)) return;
+        event.setCancelled(true);
+        Location at = event.getBlockPlaced().getLocation().add(0.5, 0.0, 0.5);
+        TNTPrimed tnt = at.getWorld().spawn(at, TNTPrimed.class);
+        tnt.setFuseTicks(80);
+        tnt.setCustomName("§c§lДинамит Г");
+        tnt.setCustomNameVisible(true);
+        tnt.setSource(event.getPlayer());
+        if (held.getAmount() <= 1) event.getPlayer().getInventory().setItemInMainHand(new ItemStack(Material.AIR));
+        else held.setAmount(held.getAmount() - 1);
+        event.getPlayer().sendMessage("§cДинамит Г активирован! §e80 тиков до взрыва.");
+    }
+
     @EventHandler public void onClaimPlace(BlockPlaceEvent event) {
+        if (event.isCancelled()) return;
         Location loc = event.getBlockPlaced().getLocation();
         Player player = event.getPlayer();
         if (!canBuildInClaim(loc, player.getUniqueId())) {
