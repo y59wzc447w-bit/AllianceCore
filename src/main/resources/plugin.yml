@@ -3,7 +3,8 @@ version: 1.0.0
 main: ru.alliancegroup.alliancecore.AllianceCore
 api-version: '1.21'
 author: AllianceGroup
-description: Home and spawn commands for the Alliance server.
+description: Homes, spawn, teleport requests and auction house.
+softdepend: [Vault]
 
 commands:
   spawn:
@@ -22,6 +23,18 @@ commands:
   delhome:
     description: Delete your home.
     usage: /delhome
+  tpa:
+    description: Request teleportation to a player.
+    usage: /tpa <player>
+  tpaccept:
+    description: Accept a teleport request.
+    usage: /tpaccept
+  tpdeny:
+    description: Deny a teleport request.
+    usage: /tpdeny
+  ah:
+    description: Open the auction house or list an item.
+    usage: /ah [sell <price>]
 
 permissions:
   alliancecore.setspawn:
