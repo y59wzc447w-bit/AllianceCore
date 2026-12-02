@@ -9,6 +9,9 @@ import org.bukkit.command.Command;
 import org.bukkit.command.CommandSender;
 import org.bukkit.configuration.ConfigurationSection;
 import org.bukkit.entity.Player;
+import org.bukkit.entity.TextDisplay;
+import org.bukkit.entity.Display;
+import org.bukkit.entity.Entity;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.Listener;
 import org.bukkit.event.inventory.InventoryClickEvent;
@@ -243,6 +246,25 @@ public final class AllianceCore extends JavaPlugin implements Listener {
         return id == null || player.toString().equals(getConfig().getString("regions." + id + ".owner"));
     }
 
+    private void updateClaimDisplay(String id) {
+        String path = "regions." + id;
+        World world = Bukkit.getWorld(getConfig().getString(path + ".world", ""));
+        if (world == null) return;
+        UUID entityId = null;
+        try { entityId = UUID.fromString(getConfig().getString(path + ".display", "")); } catch (IllegalArgumentException ignored) {}
+        TextDisplay display = entityId == null ? null : (Bukkit.getEntity(entityId) instanceof TextDisplay td ? td : null);
+        if (display == null || !display.isValid()) {
+            Location at = new Location(world, getConfig().getInt(path + ".x") + 0.5, getConfig().getInt(path + ".y") + 1.7, getConfig().getInt(path + ".z") + 0.5);
+            display = world.spawn(at, TextDisplay.class);
+            display.setBillboard(Display.Billboard.CENTER); display.setSeeThrough(true); display.setShadowed(true);
+            getConfig().set(path + ".display", display.getUniqueId().toString());
+        }
+        display.setText("§6§l" + getConfig().getString(path + ".name", "Регион") + "\n§cПрочность: §f" + getConfig().getInt(path + ".durability", 100) + "§7/§f" + getConfig().getInt(path + ".maxDurability", 100));
+        saveConfig();
+    }
+    private void removeClaimDisplay(String id) {
+        try { Entity e = Bukkit.getEntity(UUID.fromString(getConfig().getString("regions." + id + ".display", ""))); if (e != null) e.remove(); } catch (IllegalArgumentException ignored) {}
+    }
     @EventHandler public void onClaimPlace(BlockPlaceEvent event) {
         Location loc = event.getBlockPlaced().getLocation();
         Player player = event.getPlayer();
