@@ -23,11 +23,27 @@ jobs:
           distribution: temurin
           java-version: '21'
 
-      - name: Build with Gradle
-        uses: gradle/gradle-build-action@v3
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.14.2'
-          arguments: build
+
+      - name: Build with Gradle (retry temporary repository errors)
+        shell: bash
+        run: |
+          for attempt in 1 2 3; do
+            echo "Gradle build attempt $attempt of 3"
+            if gradle build; then
+              exit 0
+            fi
+            if [ "$attempt" -lt 3 ]; then
+              wait_seconds=$((attempt * 20))
+              echo "Build failed; waiting ${wait_seconds}s before retry..."
+              sleep "$wait_seconds"
+            fi
+          done
+          echo "Build failed after 3 attempts."
+          exit 1
 
       - name: Upload plugin JAR
         uses: actions/upload-artifact@v4
