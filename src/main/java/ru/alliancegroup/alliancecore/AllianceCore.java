@@ -309,6 +309,8 @@ public final class AllianceCore extends JavaPlugin implements Listener {
     }
 
     @EventHandler public void onClaimPlace(BlockPlaceEvent event) {
+        ItemMeta placedMeta = event.getItemInHand().getItemMeta();
+        if (placedMeta != null && placedMeta.getPersistentDataContainer().has(new NamespacedKey(this, "dynamit_g"), PersistentDataType.BYTE)) return;
         if (event.isCancelled()) return;
         Location loc = event.getBlockPlaced().getLocation();
         Player player = event.getPlayer();
