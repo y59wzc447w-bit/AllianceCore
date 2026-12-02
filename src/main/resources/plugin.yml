@@ -35,6 +35,9 @@ commands:
   ah:
     description: Open the auction house or list an item.
     usage: /ah [sell <price>]
+  dynamitg:
+    description: Get the custom Dynamite G.
+    usage: /dynamitg
   region:
     description: Manage your region name.
     usage: /region name <name>
