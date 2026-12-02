@@ -117,6 +117,17 @@ public final class AllianceCore extends JavaPlugin implements Listener {
                 requester.sendMessage("§cИгрок " + p.getName() + " отклонил запрос.");
                 p.sendMessage("§eЗапрос отклонён.");
             }
+            case "region" -> {
+                if (args.length < 2 || !args[0].equalsIgnoreCase("name")) { p.sendMessage("§eИспользование: /region name <название>"); return true; }
+                String id = claimAt(p.getLocation());
+                if (id == null) { p.sendMessage("§cНаходись внутри своего региона."); return true; }
+                String path = "regions." + id;
+                if (!p.getUniqueId().toString().equals(getConfig().getString(path + ".owner"))) { p.sendMessage("§cЭто не твой регион."); return true; }
+                String title = String.join(" ", Arrays.copyOfRange(args, 1, args.length)).trim();
+                if (title.isEmpty() || title.length() > 32) { p.sendMessage("§cНазвание должно быть от 1 до 32 символов."); return true; }
+                getConfig().set(path + ".name", title); saveConfig(); updateClaimDisplay(id);
+                p.sendMessage("§aНазвание региона изменено: §f" + title);
+            }
             case "ah" -> {
                 if (args.length == 0) { openAuction(p); return true; }
                 if (!args[0].equalsIgnoreCase("sell") || args.length != 2) {
@@ -302,9 +313,11 @@ public final class AllianceCore extends JavaPlugin implements Listener {
         getConfig().set(path + ".z", loc.getBlockZ());
         getConfig().set(path + ".owner", player.getUniqueId().toString());
         getConfig().set(path + ".ownerName", player.getName());
-        saveConfig();
-        player.sendMessage("§aСоздан средний регион §e15×15×15§a!");
-        player.sendMessage("§7Сломай свой центральный алмазный блок, чтобы удалить регион.");
+        getConfig().set(path + ".name", "Регион " + player.getName());
+        getConfig().set(path + ".durability", 100); getConfig().set(path + ".maxDurability", 100);
+        saveConfig(); updateClaimDisplay(id);
+        player.sendMessage("§aСоздан регион §e15×15×15§a! Прочность: §e100/100");
+        player.sendMessage("§7ПКМ по ядру с алмазом: +10 прочности. /region name <название>");
     }
 
     @EventHandler public void onClaimBreak(BlockBreakEvent event) {
