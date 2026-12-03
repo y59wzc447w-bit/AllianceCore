@@ -59,18 +59,19 @@ public final class AllianceCore extends JavaPlugin implements Listener {
         List<String> oldHeader = getConfig().getStringList("tab.header");
         if (oldHeader.stream().anyMatch(line -> line.contains("АльянсГрупп"))) {
             getConfig().set("tab.server-ip", "holyfake.falix.gg");
-            getConfig().set("tab.player-name-format", "&8[&d✦&8] &f%title%%rank%%player%");
+            getConfig().set("tab.player-name-format", "&8▌ &f%title%%rank%&f%player% &8▌");
             getConfig().set("tab.header", List.of(
-                    "&8&m━━━━━━━━━━━━━━━━━━━━━━━━━━━━",
-                    "&d&l✦ HOLY&f&lFAKE ✦",
+                    "&8&m━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━",
+                    "&b&l✦ &f&lHOLY&d&lFAKE &b&l✦",
                     "&7Добро пожаловать, &f%player%&7!",
-                    "&7Онлайн: &d%online%&7/&f%max%",
-                    "&8&m━━━━━━━━━━━━━━━━━━━━━━━━━━━━"));
+                    "&8На сервере &b&l%online%&7/&f%max% &8игроков",
+                    "&8&m━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"));
             getConfig().set("tab.footer", List.of(
-                    "&8&m━━━━━━━━━━━━━━━━━━━━━━━━━━━━",
-                    "&7Сервер: &dholyfake.falix.gg",
+                    "&8&m━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━",
+                    "&b✦ &fТОП УБИЙСТВ &8│ &6✦ &fТОП БОГАТЫХ &8│ &d✦ &fТОП ОНЛАЙНА &8│ &5✦ &fТОП ВИКТОРИН",
+                    "&7Сервер: &bholyfake.falix.gg",
                     "&d✦ &fПриятной игры на &dHolyFake&f! &d✦",
-                    "&8&m━━━━━━━━━━━━━━━━━━━━━━━━━━━━"));
+                    "&8&m━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"));
             saveConfig();
             getLogger().info("Migrated old AllianceGroup TAB config to HolyFake.");
         }
