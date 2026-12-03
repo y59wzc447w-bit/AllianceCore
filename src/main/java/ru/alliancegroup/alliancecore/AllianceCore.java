@@ -95,7 +95,22 @@ public final class AllianceCore extends JavaPlugin implements Listener {
     private static final String[] RANK_COLORS={"§6","§f","§e","§b","§d","§6§l"};
     private int rankIndex(String rank){for(int i=0;i<RANKS.length;i++)if(RANKS[i].equalsIgnoreCase(rank))return i;return -1;}
     private String playerRank(UUID id){return getConfig().getString("donate.ranks."+id,"None");}
-    public String rankPrefix(Player p){int ix=rankIndex(playerRank(p.getUniqueId()));return ix<0?"":RANK_COLORS[ix]+"["+RANKS[ix]+"] §r";}\n    public int rankTabOrder(Player p){int ix=rankIndex(playerRank(p.getUniqueId()));return ix<0?RANKS.length: RANKS.length-1-ix;}\n    private void applyRank(Player p){String prefix=rankPrefix(p);p.setDisplayName(prefix+p.getName());}
+    private String gradientRank(int ix) {
+        return switch(ix) {
+            case 0 -> "§x§9§1§4§7§4§7B§x§9§A§4§6§4§6r§x§A§3§4§6§4§6o§x§A§D§4§5§4§5n§x§B§6§4§5§4§5z§x§B§F§4§4§4§4e";
+            case 1 -> "§x§B§F§B§F§B§FS§x§C§B§C§B§C§Bi§x§D§7§D§7§D§7l§x§E§3§E§3§E§3v§x§E§F§E§F§E§Fr";
+            case 2 -> "§x§8§F§6§0§0§0G§x§A§8§7§0§0§0o§x§C§1§8§0§0§0l§x§D§A§9§0§0§0d";
+            case 3 -> "§x§2§7§8§D§F§FD§x§4§8§A§5§F§Fi§x§6§9§B§D§F§Fa§x§8§A§D§5§F§Fm§x§A§B§E§D§F§Fo§x§C§C§F§F§F§Fn§d";
+            case 4 -> "§x§6§B§2§9§A§FM§x§8§6§3§C§B§Fy§x§A§1§4§F§C§Fs§x§B§C§6§2§D§Ft§x§D§7§7§5§E§Fi§x§F§2§8§8§F§Fc";
+            default -> "§x§F§F§D§7§0§0A§x§F§F§B§8§0§0l§x§F§F§9§9§0§0l§x§F§F§7§A§0§0i§x§F§F§5§B§0§0a§x§F§F§3§C§0§0n§x§F§F§1§D§0§0c§x§E§F§0§0§0§0e";
+        };
+    }
+    public String rankPrefix(Player p) {
+        int ix=rankIndex(playerRank(p.getUniqueId()));
+        return ix<0 ? "" : "§8[§r"+gradientRank(ix)+"§8] §r";
+    }
+    public int rankTabOrder(Player p){int ix=rankIndex(playerRank(p.getUniqueId()));return ix<0?RANKS.length:RANKS.length-1-ix;}
+    private void applyRank(Player p){String prefix=rankPrefix(p);p.setDisplayName(prefix+p.getName());}
     private void openDonateShop(Player p){DonateHolder h=new DonateHolder();Inventory inv=Bukkit.createInventory(h,27,"§8✦ §6Донат-магазин §8✦");h.inventory=inv;for(int i=0;i<RANKS.length;i++){Material mat=switch(i){case 0->Material.COPPER_INGOT;case 1->Material.IRON_INGOT;case 2->Material.GOLD_INGOT;case 3->Material.DIAMOND;case 4->Material.AMETHYST_SHARD;default->Material.NETHER_STAR;};ItemStack it=new ItemStack(mat);ItemMeta m=it.getItemMeta();m.setDisplayName(RANK_COLORS[i]+"§l"+RANKS[i]);String current=playerRank(p.getUniqueId());int currentIx=rankIndex(current);List<String> lore=new ArrayList<>(List.of("§7Цена: §b"+RANK_PRICES[i]+" Криссталлов","§7Твой баланс: §b"+crystals(p.getUniqueId()),"§7Текущий ранг: §f"+(currentIx<0?"Без ранга":RANKS[currentIx]),"","§eНажми для покупки"));if(i==0)lore.add("§7+1 дополнительный дом");if(i==1)lore.add("§7+2 дополнительных дома");if(i==2)lore.add("§7+4 дополнительных дома");if(i==3)lore.add("§7+6 дополнительных домов");if(i==4)lore.add("§7+10 дополнительных домов");if(i==5)lore.add("§7Особый титул Alliance");m.setLore(lore);it.setItemMeta(m);inv.setItem(new int[]{10,11,12,13,14,15}[i],it);}ItemStack balance=new ItemStack(Material.PRISMARINE_CRYSTALS);ItemMeta bm=balance.getItemMeta();bm.setDisplayName("§bКриссталлы: §f"+crystals(p.getUniqueId()));bm.setLore(List.of("§7Получить баланс: /crystals","§7Кейс: /crystalcase"));balance.setItemMeta(bm);inv.setItem(22,balance);p.openInventory(inv);}
     private void buyRank(Player p,int index){String current=playerRank(p.getUniqueId());int old=rankIndex(current);if(index<=old){p.sendMessage("§cУ тебя уже этот ранг или выше.");return;}int price=RANK_PRICES[index];if(!takeCrystals(p,price)){p.sendMessage("§cНе хватает Криссталлов. Нужно: §b"+price);return;}getConfig().set("donate.ranks."+p.getUniqueId(),RANKS[index]);saveConfig();applyRank(p);p.sendMessage("§aТы приобрёл ранг "+RANK_COLORS[index]+RANKS[index]+"§a!");Bukkit.broadcastMessage("§8[§6ДОНАТ§8] §e"+p.getName()+" §fприобрёл ранг "+RANK_COLORS[index]+RANKS[index]+"§f!");}
     private static final class DonateHolder implements InventoryHolder{Inventory inventory;public Inventory getInventory(){return inventory;}}
