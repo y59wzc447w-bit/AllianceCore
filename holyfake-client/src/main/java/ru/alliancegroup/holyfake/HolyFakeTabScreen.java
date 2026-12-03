@@ -25,7 +25,7 @@ public final class HolyFakeTabScreen extends Screen {
         ctx.drawCenteredText(textRenderer, Text.literal("ONLINE: "+online).withColor(0x70E8FF), width/2, top+31, 0xFFFFFFFF);
         List<PlayerListEntry> players = new ArrayList<>();
         if(mc.getNetworkHandler()!=null) players.addAll(mc.getNetworkHandler().getPlayerList());
-        players.sort(Comparator.comparing(e->e.get profileName(), String.CASE_INSENSITIVE_ORDER));
+        players.sort(Comparator.comparing(e->e.getProfileName(), String.CASE_INSENSITIVE_ORDER));
         int cols=4, gap=8, cardW=(panelW-32-gap*(cols-1))/cols, cardH=42;
         int startY=top+56;
         for(int i=0;i<Math.min(players.size(),32);i++){
@@ -33,7 +33,7 @@ public final class HolyFakeTabScreen extends Screen {
             int x=left+16+col*(cardW+gap), y=startY+row*(cardH+7);
             ctx.fill(x,y,x+cardW,y+cardH,0xAA282F52);
             ctx.fill(x,y,x+3,y+cardH,0xFF7E6BFF);
-            String name=players.get(i).get profileName();
+            String name=players.get(i).getProfileName();
             ctx.drawText(textRenderer,Text.literal(name),x+10,y+8,0xFFFFFFFF,false);
             ctx.drawText(textRenderer,Text.literal("● ONLINE").withColor(0x68E6B1),x+10,y+23,0xFF68E6B1,false);
         }
