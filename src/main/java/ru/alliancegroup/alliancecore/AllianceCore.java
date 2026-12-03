@@ -55,7 +55,8 @@ public final class AllianceCore extends JavaPlugin implements Listener {
     @Override public void onDisable() { saveConfig(); }
 
     @EventHandler public void onJoin(PlayerJoinEvent event) {
-        if (tabManager != null) tabManager.updateAll();\n        applyRank(event.getPlayer());
+        if (tabManager != null) tabManager.updateAll();
+        applyRank(event.getPlayer());
         if (economy == null) return;
         String path = "auction.pending-payments." + event.getPlayer().getUniqueId();
         double amount = getConfig().getDouble(path, 0);
@@ -105,18 +106,59 @@ public final class AllianceCore extends JavaPlugin implements Listener {
             default -> "§x§F§F§D§7§0§0A§x§F§F§B§8§0§0l§x§F§F§9§9§0§0l§x§F§F§7§A§0§0i§x§F§F§5§B§0§0a§x§F§F§3§C§0§0n§x§F§F§1§D§0§0c§x§E§F§0§0§0§0e";
         };
     }
+    private String titleGradient(String input) {
+        String text = input == null ? "" : input;
+        if (text.isEmpty()) return "";
+        int[] start = {255, 0, 0}, end = {23, 0, 0};
+        StringBuilder out = new StringBuilder();
+        int count = text.codePointCount(0, text.length()), n = 0;
+        for (int offset = 0; offset < text.length();) {
+            int cp = text.codePointAt(offset); offset += Character.charCount(cp);
+            double f = count <= 1 ? 0 : (double)n++ / (count - 1);
+            int r=(int)Math.round(start[0]+(end[0]-start[0])*f);
+            int g=(int)Math.round(start[1]+(end[1]-start[1])*f);
+            int b=(int)Math.round(start[2]+(end[2]-start[2])*f);
+            out.append(String.format("§x§%1X§%1X§%1X§%1X§%1X§%1X", r>>4,r&15,g>>4,g&15,b>>4,b&15));
+            out.appendCodePoint(cp);
+        }
+        return out.toString();
+    }
+    public String playerTitle(Player p) {
+        String raw=getConfig().getString("titles."+p.getUniqueId(),"");
+        return raw.isBlank() ? "" : "§8[§r"+titleGradient(raw)+"§8] §r";
+    }
     public String rankPrefix(Player p) {
+
         int ix=rankIndex(playerRank(p.getUniqueId()));
         return ix<0 ? "" : "§8[§r"+gradientRank(ix)+"§8] §r";
     }
     public int rankTabOrder(Player p){int ix=rankIndex(playerRank(p.getUniqueId()));return ix<0?RANKS.length:RANKS.length-1-ix;}
-    private void applyRank(Player p){String prefix=rankPrefix(p);p.setDisplayName(prefix+p.getName());}
+    private void applyRank(Player p){String prefix=playerTitle(p)+rankPrefix(p);p.setDisplayName(prefix+p.getName());}
     private void openDonateShop(Player p){DonateHolder h=new DonateHolder();Inventory inv=Bukkit.createInventory(h,27,"§8✦ §6Донат-магазин §8✦");h.inventory=inv;for(int i=0;i<RANKS.length;i++){Material mat=switch(i){case 0->Material.COPPER_INGOT;case 1->Material.IRON_INGOT;case 2->Material.GOLD_INGOT;case 3->Material.DIAMOND;case 4->Material.AMETHYST_SHARD;default->Material.NETHER_STAR;};ItemStack it=new ItemStack(mat);ItemMeta m=it.getItemMeta();m.setDisplayName(RANK_COLORS[i]+"§l"+RANKS[i]);String current=playerRank(p.getUniqueId());int currentIx=rankIndex(current);List<String> lore=new ArrayList<>(List.of("§7Цена: §b"+RANK_PRICES[i]+" Криссталлов","§7Твой баланс: §b"+crystals(p.getUniqueId()),"§7Текущий ранг: §f"+(currentIx<0?"Без ранга":RANKS[currentIx]),"","§eНажми для покупки"));if(i==0)lore.add("§7+1 дополнительный дом");if(i==1)lore.add("§7+2 дополнительных дома");if(i==2)lore.add("§7+4 дополнительных дома");if(i==3)lore.add("§7+6 дополнительных домов");if(i==4)lore.add("§7+10 дополнительных домов");if(i==5)lore.add("§7Особый титул Alliance");m.setLore(lore);it.setItemMeta(m);inv.setItem(new int[]{10,11,12,13,14,15}[i],it);}ItemStack balance=new ItemStack(Material.PRISMARINE_CRYSTALS);ItemMeta bm=balance.getItemMeta();bm.setDisplayName("§bКриссталлы: §f"+crystals(p.getUniqueId()));bm.setLore(List.of("§7Получить баланс: /crystals","§7Кейс: /crystalcase"));balance.setItemMeta(bm);inv.setItem(22,balance);p.openInventory(inv);}
     private void buyRank(Player p,int index){String current=playerRank(p.getUniqueId());int old=rankIndex(current);if(index<=old){p.sendMessage("§cУ тебя уже этот ранг или выше.");return;}int price=RANK_PRICES[index];if(!takeCrystals(p,price)){p.sendMessage("§cНе хватает Криссталлов. Нужно: §b"+price);return;}getConfig().set("donate.ranks."+p.getUniqueId(),RANKS[index]);saveConfig();applyRank(p);p.sendMessage("§aТы приобрёл ранг "+RANK_COLORS[index]+RANKS[index]+"§a!");Bukkit.broadcastMessage("§8[§6ДОНАТ§8] §e"+p.getName()+" §fприобрёл ранг "+RANK_COLORS[index]+RANKS[index]+"§f!");}
     private static final class DonateHolder implements InventoryHolder{Inventory inventory;public Inventory getInventory(){return inventory;}}
     @EventHandler public void onCustomGuiClick(InventoryClickEvent e){if(e.getView().getTopInventory().getHolder() instanceof CaseHolder){e.setCancelled(true);if(e.getWhoClicked() instanceof Player p&&e.getRawSlot()==13)openCase(p);return;}if(e.getView().getTopInventory().getHolder() instanceof DonateHolder){e.setCancelled(true);if(!(e.getWhoClicked() instanceof Player p)||e.getClickedInventory()!=e.getView().getTopInventory())return;int slot=e.getRawSlot();int[] slots={10,11,12,13,14,15};for(int i=0;i<slots.length;i++)if(slot==slots[i]){p.closeInventory();buyRank(p,i);return;}}}
 \n    @Override public boolean onCommand(CommandSender sender, Command command, String label, String[] args) {
         String name=command.getName().toLowerCase(Locale.ROOT);
+        if(name.equals("title")) {
+            if(!sender.hasPermission("alliancecore.title.admin")) { sender.sendMessage("§cНедостаточно прав."); return true; }
+            if(args.length<2) { sender.sendMessage("§e/title set <игрок> <титул> | /title clear <игрок>"); return true; }
+            Player target=Bukkit.getPlayerExact(args[1]);
+            if(target==null) { sender.sendMessage("§cИгрок должен быть онлайн."); return true; }
+            if(args[0].equalsIgnoreCase("set")&&args.length>=3) {
+                String value=String.join(" ",Arrays.copyOfRange(args,2,args.length)).trim();
+                if(value.length()>32) { sender.sendMessage("§cТитул максимум 32 символа."); return true; }
+                getConfig().set("titles."+target.getUniqueId(),value); saveConfig(); applyRank(target);
+                if(tabManager!=null)tabManager.updateAll();
+                sender.sendMessage("§aТитул установлен: §f"+value); return true;
+            }
+            if(args[0].equalsIgnoreCase("clear")) {
+                getConfig().set("titles."+target.getUniqueId(),null); saveConfig(); applyRank(target);
+                if(tabManager!=null)tabManager.updateAll();
+                sender.sendMessage("§aТитул удалён."); return true;
+            }
+            sender.sendMessage("§e/title set <игрок> <титул> | /title clear <игрок>"); return true;
+        }
         if(name.equals("crystals")){
             if(args.length==0){if(sender instanceof Player p)p.sendMessage("§d✦ Твой баланс: §b"+crystals(p.getUniqueId())+" Криссталлов");else sender.sendMessage("Команда только для игрока.");return true;}
             if(args[0].equalsIgnoreCase("top")){sender.sendMessage("§d§lТоп Криссталлов:");Bukkit.getOnlinePlayers().stream().sorted(Comparator.comparingLong((Player x)->crystals(x.getUniqueId())).reversed()).limit(10).forEach(x->sender.sendMessage("§e"+x.getName()+" §7— §b"+crystals(x.getUniqueId())));return true;}
