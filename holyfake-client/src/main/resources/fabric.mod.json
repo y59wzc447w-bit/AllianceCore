@@ -1,0 +1,11 @@
+{
+  "schemaVersion": 1,
+  "id": "holyfakeclient",
+  "version": "${version}",
+  "name": "HolyFake Client",
+  "description": "AllianceGroup custom player-list overlay for HolyFake.",
+  "authors": ["AllianceGroup"],
+  "environment": "client",
+  "entrypoints": { "client": ["ru.alliancegroup.holyfake.HolyFakeClient"] },
+  "depends": { "fabricloader": ">=0.18.1", "minecraft": "~1.21.11", "java": ">=21", "fabric-api": "*" }
+}
