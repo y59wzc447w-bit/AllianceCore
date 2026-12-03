@@ -44,6 +44,10 @@ commands:
   crystals:
     description: Crystal currency wallet and transfers.
     usage: /crystals [top|pay|give]
+  mega:
+    description: Confirmed full loaded-world block wipe while preserving titles, ranks and crystals.
+    usage: /mega vaip
+    permission: alliancecore.megavaip
   vaip:
     description: Wipe persisted player and gameplay data (worlds and spawn preserved).
     usage: /vaip confirm
@@ -56,6 +60,9 @@ commands:
     usage: /crystalcase
 
 permissions:
+  alliancecore.megavaip:
+    description: Allows executing the destructive mega wipe.
+    default: op
   alliancecore.vaip:
     description: Allows executing a confirmed gameplay data wipe.
     default: op
