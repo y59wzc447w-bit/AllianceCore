@@ -78,7 +78,18 @@ public final class AllianceCore extends JavaPlugin implements Listener {
     }
     @Override public void onDisable() { saveConfig(); }
 
+    private void sendResourcePack(Player player) {
+        String url = getConfig().getString("resource-pack.url", "https://github.com/y59wzc447w-bit/AllianceCore/releases/latest/download/HolyFake-ResourcePack.zip").trim();
+        if (url.isEmpty() || url.equalsIgnoreCase("off")) return;
+        try {
+            player.setResourcePack(url);
+        } catch (IllegalArgumentException ex) {
+            getLogger().warning("Invalid resource-pack URL configured: " + url);
+        }
+    }
+
     @EventHandler public void onJoin(PlayerJoinEvent event) {
+        sendResourcePack(event.getPlayer());
         if (tabManager != null) tabManager.updateAll();
         applyRank(event.getPlayer());
         if (economy == null) return;
