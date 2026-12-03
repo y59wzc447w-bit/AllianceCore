@@ -7,6 +7,9 @@ description: AllianceCore server features, Crystal currency and donation case.
 softdepend: [Vault]
 
 commands:
+  rtp:
+    description: Teleport to a random safe location.
+    usage: /rtp
   spawn:
     description: Teleport to the server spawn.
     usage: /spawn
