@@ -45,6 +45,7 @@ public final class AllianceCore extends JavaPlugin implements Listener {
 
     @Override public void onEnable() {
         saveDefaultConfig();
+        migrateLegacyTabConfig();
         getServer().getPluginManager().registerEvents(this, this);
         tabManager = new TabManager(this); tabManager.start();
         if (Bukkit.getPluginManager().getPlugin("Vault") != null) {
@@ -53,6 +54,26 @@ public final class AllianceCore extends JavaPlugin implements Listener {
         }
         getLogger().info("AllianceCore v" + getPluginMeta().getVersion() + " enabled.");
         if (economy == null) getLogger().warning("Vault economy not found. Auction House transactions are disabled.");
+    }
+    private void migrateLegacyTabConfig() {
+        List<String> oldHeader = getConfig().getStringList("tab.header");
+        if (oldHeader.stream().anyMatch(line -> line.contains("АльянсГрупп"))) {
+            getConfig().set("tab.server-ip", "holyfake.falix.gg");
+            getConfig().set("tab.player-name-format", "&8[&d✦&8] &f%title%%rank%%player%");
+            getConfig().set("tab.header", List.of(
+                    "&8&m━━━━━━━━━━━━━━━━━━━━━━━━━━━━",
+                    "&d&l✦ HOLY&f&lFAKE ✦",
+                    "&7Добро пожаловать, &f%player%&7!",
+                    "&7Онлайн: &d%online%&7/&f%max%",
+                    "&8&m━━━━━━━━━━━━━━━━━━━━━━━━━━━━"));
+            getConfig().set("tab.footer", List.of(
+                    "&8&m━━━━━━━━━━━━━━━━━━━━━━━━━━━━",
+                    "&7Сервер: &dholyfake.falix.gg",
+                    "&d✦ &fПриятной игры на &dHolyFake&f! &d✦",
+                    "&8&m━━━━━━━━━━━━━━━━━━━━━━━━━━━━"));
+            saveConfig();
+            getLogger().info("Migrated old AllianceGroup TAB config to HolyFake.");
+        }
     }
     @Override public void onDisable() { saveConfig(); }
 
@@ -160,7 +181,7 @@ public final class AllianceCore extends JavaPlugin implements Listener {
     public int rankTabOrder(Player p){int ix=rankIndex(playerRank(p.getUniqueId()));return ix<0?RANKS.length:RANKS.length-1-ix;}
     private void applyRank(Player p){String prefix=playerTitle(p)+rankPrefix(p);p.setDisplayName(prefix+p.getName());}
     private void openDonateShop(Player p){DonateHolder h=new DonateHolder();Inventory inv=Bukkit.createInventory(h,27,"§8✦ §6Донат-магазин §8✦");h.inventory=inv;for(int i=0;i<RANKS.length;i++){Material mat=switch(i){case 0->Material.COPPER_INGOT;case 1->Material.IRON_INGOT;case 2->Material.GOLD_INGOT;case 3->Material.DIAMOND;case 4->Material.AMETHYST_SHARD;default->Material.NETHER_STAR;};ItemStack it=new ItemStack(mat);ItemMeta m=it.getItemMeta();m.setDisplayName(RANK_COLORS[i]+"§l"+RANKS[i]);String current=playerRank(p.getUniqueId());int currentIx=rankIndex(current);List<String> lore=new ArrayList<>(List.of("§7Цена: §b"+RANK_PRICES[i]+" Криссталлов","§7Твой баланс: §b"+crystals(p.getUniqueId()),"§7Текущий ранг: §f"+(currentIx<0?"Без ранга":RANKS[currentIx]),"","§eНажми для покупки"));if(i==0)lore.add("§7+1 дополнительный дом");if(i==1)lore.add("§7+2 дополнительных дома");if(i==2)lore.add("§7+4 дополнительных дома");if(i==3)lore.add("§7+6 дополнительных домов");if(i==4)lore.add("§7+10 дополнительных домов");if(i==5)lore.add("§7Особый титул Alliance");m.setLore(lore);it.setItemMeta(m);inv.setItem(new int[]{10,11,12,13,14,15}[i],it);}ItemStack balance=new ItemStack(Material.PRISMARINE_CRYSTALS);ItemMeta bm=balance.getItemMeta();bm.setDisplayName("§bКриссталлы: §f"+crystals(p.getUniqueId()));bm.setLore(List.of("§7Получить баланс: /crystals","§7Кейс: /crystalcase"));balance.setItemMeta(bm);inv.setItem(22,balance);p.openInventory(inv);}
-    private void buyRank(Player p,int index){String current=playerRank(p.getUniqueId());int old=rankIndex(current);if(index<=old){p.sendMessage("§cУ тебя уже этот ранг или выше.");return;}int price=RANK_PRICES[index];if(!takeCrystals(p,price)){p.sendMessage("§cНе хватает Криссталлов. Нужно: §b"+price);return;}getConfig().set("donate.ranks."+p.getUniqueId(),RANKS[index]);saveConfig();applyRank(p);p.sendMessage("§aТы приобрёл ранг "+RANK_COLORS[index]+RANKS[index]+"§a!");Bukkit.broadcastMessage("§8[§6ДОНАТ§8] §e"+p.getName()+" §fприобрёл ранг "+RANK_COLORS[index]+RANKS[index]+"§f!");}
+    private void buyRank(Player p,int index){String current=playerRank(p.getUniqueId());int old=rankIndex(current);if(index<=old){p.sendMessage("§cУ тебя уже этот ранг или выше.");return;}int price=RANK_PRICES[index];if(!takeCrystals(p,price)){p.sendMessage("§cНе хватает Криссталлов. Нужно: §b"+price);return;}getConfig().set("donate.ranks."+p.getUniqueId(),RANKS[index]);saveConfig();applyRank(p);if(tabManager!=null)tabManager.updateAll();p.sendMessage("§aТы приобрёл ранг "+RANK_COLORS[index]+RANKS[index]+"§a!");Bukkit.broadcastMessage("§8[§6ДОНАТ§8] §e"+p.getName()+" §fприобрёл ранг "+RANK_COLORS[index]+RANKS[index]+"§f!");}
     private static final class DonateHolder implements InventoryHolder{Inventory inventory;public Inventory getInventory(){return inventory;}}
     private static final class TitleHolder implements InventoryHolder { Inventory inventory; public Inventory getInventory(){return inventory;} }
     private void openTitleMenu(Player p) {
