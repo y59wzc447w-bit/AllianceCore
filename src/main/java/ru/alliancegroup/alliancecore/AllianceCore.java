@@ -178,6 +178,7 @@ public final class AllianceCore extends JavaPlugin implements Listener {
 \n    @Override public boolean onCommand(CommandSender sender, Command command, String label, String[] args) {
         String name=command.getName().toLowerCase(Locale.ROOT);
         if(name.equals("title")) {
+            if(sender instanceof Player player && args.length==0){openTitleMenu(player);return true;}
             if(!sender.hasPermission("alliancecore.title.admin")) { sender.sendMessage("§cНедостаточно прав."); return true; }
             if(args.length<2) { sender.sendMessage("§e/title set <игрок> <титул> | /title clear <игрок>"); return true; }
             Player target=Bukkit.getPlayerExact(args[1]);
