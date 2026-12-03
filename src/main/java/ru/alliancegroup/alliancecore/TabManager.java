@@ -49,6 +49,7 @@ public final class TabManager {
                 .replace("%online%", String.valueOf(online))
                 .replace("%max%", String.valueOf(max))
                 .replace("%ip%", ip)
+                .replace("%title%", plugin.playerTitle(player))
                 .replace("%rank%", plugin.rankPrefix(player))
                 .replace("%player%", player.getName());
     }
