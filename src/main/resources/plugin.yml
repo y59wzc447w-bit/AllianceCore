@@ -44,6 +44,10 @@ commands:
   crystals:
     description: Crystal currency wallet and transfers.
     usage: /crystals [top|pay|give]
+  vaip:
+    description: Wipe persisted player and gameplay data (worlds and spawn preserved).
+    usage: /vaip confirm
+    permission: alliancecore.vaip
   titlecase:
     description: Open the 50 Crystal title loot case.
     usage: /titlecase
@@ -52,6 +56,9 @@ commands:
     usage: /crystalcase
 
 permissions:
+  alliancecore.vaip:
+    description: Allows executing a confirmed gameplay data wipe.
+    default: op
   alliancecore.setspawn:
     description: Allows setting the server spawn.
     default: op
