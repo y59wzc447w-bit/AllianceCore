@@ -38,12 +38,13 @@ public final class AllianceCore extends JavaPlugin implements Listener {
     private Economy economy;
     private TabManager tabManager;
     private final Map<UUID, UUID> teleportRequests = new HashMap<>();
+    private final Set<UUID> openingCases = new HashSet<>();
+    private static final int CASE_PRICE = 100;
 
     @Override public void onEnable() {
         saveDefaultConfig();
         getServer().getPluginManager().registerEvents(this, this);
-        tabManager = new TabManager(this);
-        tabManager.start();
+        tabManager = new TabManager(this); tabManager.start();
         if (Bukkit.getPluginManager().getPlugin("Vault") != null) {
             RegisteredServiceProvider<Economy> provider = getServer().getServicesManager().getRegistration(Economy.class);
             if (provider != null) economy = provider.getProvider();
@@ -51,7 +52,6 @@ public final class AllianceCore extends JavaPlugin implements Listener {
         getLogger().info("AllianceCore v" + getPluginMeta().getVersion() + " enabled.");
         if (economy == null) getLogger().warning("Vault economy not found. Auction House transactions are disabled.");
     }
-
     @Override public void onDisable() { saveConfig(); }
 
     @EventHandler public void onJoin(PlayerJoinEvent event) {
@@ -59,379 +59,80 @@ public final class AllianceCore extends JavaPlugin implements Listener {
         if (economy == null) return;
         String path = "auction.pending-payments." + event.getPlayer().getUniqueId();
         double amount = getConfig().getDouble(path, 0);
-        if (amount > 0) {
-            economy.depositPlayer(event.getPlayer(), amount);
-            getConfig().set(path, null);
-            saveConfig();
-            event.getPlayer().sendMessage("§aТебе начислено §e" + economy.format(amount) + " §aза продажи на аукционе.");
-        }
+        if (amount > 0) { economy.depositPlayer(event.getPlayer(), amount); getConfig().set(path, null); saveConfig(); event.getPlayer().sendMessage("§aТебе начислено §e" + economy.format(amount) + " §aза продажи на аукционе."); }
     }
 
+    private long crystals(UUID id) { return getConfig().getLong("crystals.balances." + id, 0); }
+    private void setCrystals(UUID id, long value) { getConfig().set("crystals.balances." + id, Math.max(0, value)); saveConfig(); }
+    private boolean takeCrystals(Player p, long amount) { long b=crystals(p.getUniqueId()); if(amount<1||b<amount)return false; setCrystals(p.getUniqueId(),b-amount); return true; }
+    private void addCrystals(UUID id, long amount) { if(amount>0)setCrystals(id,Math.min(Long.MAX_VALUE-amount,crystals(id))+amount); }
+    private void openCrystalCase(Player p) {
+        CaseHolder holder=new CaseHolder(); Inventory inv=Bukkit.createInventory(holder,27,"§8✦ §dКрисстал-кейс §8✦"); holder.inventory=inv;
+        ItemStack info=new ItemStack(Material.END_CRYSTAL); ItemMeta im=info.getItemMeta(); im.setDisplayName("§d§lКрисстал-кейс"); im.setLore(List.of("§7Цена открытия: §b"+CASE_PRICE+" Криссталлов","§7Твой баланс: §b"+crystals(p.getUniqueId()),"","§eНажми, чтобы открыть кейс!")); info.setItemMeta(im); inv.setItem(13,info);
+        for(int s:new int[]{0,1,2,3,4,5,6,7,8,9,10,11,15,16,17,18,19,20,21,22,23,24,25,26}) inv.setItem(s,glass()); p.openInventory(inv);
+    }
+    private ItemStack glass(){ItemStack i=new ItemStack(Material.PURPLE_STAINED_GLASS_PANE);ItemMeta m=i.getItemMeta();m.setDisplayName("§5✦");i.setItemMeta(m);return i;}
+    private void openCase(Player p) {
+        if(!openingCases.add(p.getUniqueId()))return;
+        if(!takeCrystals(p,CASE_PRICE)){p.sendMessage("§cНедостаточно Криссталлов! Нужно §b"+CASE_PRICE+"§c.");openingCases.remove(p.getUniqueId());return;}
+        p.closeInventory(); p.sendMessage("§d✦ Открываешь Крисстал-кейс...");
+        Bukkit.getScheduler().runTaskLater(this,()->{
+            openingCases.remove(p.getUniqueId()); if(!p.isOnline())return;
+            int roll=new Random().nextInt(100); String prize; String rarity; 
+            if(roll<35){addCrystals(p.getUniqueId(),25);prize="25 Криссталлов";rarity="§aОБЫЧНЫЙ";}
+            else if(roll<60){addCrystals(p.getUniqueId(),60);prize="60 Криссталлов";rarity="§9РЕДКИЙ";}
+            else if(roll<80){p.getInventory().addItem(new ItemStack(Material.DIAMOND,5));prize="5 алмазов";rarity="§5ЭПИЧЕСКИЙ";}
+            else if(roll<95){addCrystals(p.getUniqueId(),150);prize="150 Криссталлов";rarity="§6ЛЕГЕНДАРНЫЙ";}
+            else {ItemStack star=new ItemStack(Material.NETHER_STAR);ItemMeta sm=star.getItemMeta();sm.setDisplayName("§d§lКриссталльная звезда");sm.setLore(List.of("§7Редкий приз AllianceCore"));star.setItemMeta(sm);p.getInventory().addItem(star);prize="Криссталльная звезда";rarity="§c§lМИФИЧЕСКИЙ";}
+            String msg="§8[§d✦§8] §e"+p.getName()+" §fвыиграл " +rarity+" §fприз: §b"+prize+"§f!"; Bukkit.broadcastMessage(msg); p.sendMessage("§aБаланс Криссталлов: §b"+crystals(p.getUniqueId()));
+        },40L);
+    }
+    private static final class CaseHolder implements InventoryHolder { Inventory inventory; @Override public Inventory getInventory(){return inventory;} }
+
     @Override public boolean onCommand(CommandSender sender, Command command, String label, String[] args) {
-        String name = command.getName().toLowerCase(Locale.ROOT);
-        if (name.equals("dynamitg")) {
-            if (!(sender instanceof Player p)) { sender.sendMessage("Эту команду может выполнить только игрок."); return true; }
-            ItemStack item = new ItemStack(Material.TNT, 1);
-            ItemMeta meta = item.getItemMeta();
-            meta.setDisplayName("§c§lДинамит Г");
-            meta.setLore(List.of("§7Особый динамит AllianceCore", "§eПоставь, чтобы активировать"));
-            meta.getPersistentDataContainer().set(new NamespacedKey(this, "dynamit_g"), PersistentDataType.BYTE, (byte) 1);
-            item.setItemMeta(meta);
-            Map<Integer, ItemStack> leftovers = p.getInventory().addItem(item);
-            leftovers.values().forEach(stack -> p.getWorld().dropItemNaturally(p.getLocation(), stack));
-            p.sendMessage("§aТы получил §c§lДинамит Г§a!");
-            return true;
+        String name=command.getName().toLowerCase(Locale.ROOT);
+        if(name.equals("crystals")){
+            if(args.length==0){if(sender instanceof Player p)p.sendMessage("§d✦ Твой баланс: §b"+crystals(p.getUniqueId())+" Криссталлов");else sender.sendMessage("Команда только для игрока.");return true;}
+            if(args[0].equalsIgnoreCase("top")){sender.sendMessage("§d§lТоп Криссталлов:");Bukkit.getOnlinePlayers().stream().sorted(Comparator.comparingLong((Player x)->crystals(x.getUniqueId())).reversed()).limit(10).forEach(x->sender.sendMessage("§e"+x.getName()+" §7— §b"+crystals(x.getUniqueId())));return true;}
+            if(args[0].equalsIgnoreCase("pay")&&sender instanceof Player p&&args.length==3){Player t=Bukkit.getPlayerExact(args[1]);long n;try{n=Long.parseLong(args[2]);}catch(Exception ex){p.sendMessage("§cУкажи целое число.");return true;}if(t==null||t.equals(p)||n<=0||!takeCrystals(p,n)){p.sendMessage("§cИгрок недоступен, сумма неверна или недостаточно Криссталлов.");return true;}addCrystals(t.getUniqueId(),n);p.sendMessage("§aПереведено §b"+n+" Криссталлов");t.sendMessage("§aПолучено §b"+n+" Криссталлов §aот §f"+p.getName());return true;}
+            if(args[0].equalsIgnoreCase("give")&&sender.hasPermission("alliancecore.crystals.admin")&&args.length==3){Player t=Bukkit.getPlayerExact(args[1]);long n;try{n=Long.parseLong(args[2]);}catch(Exception ex){sender.sendMessage("Неверная сумма.");return true;}if(t==null||n<=0){sender.sendMessage("Игрок онлайн и сумма > 0 обязательны.");return true;}addCrystals(t.getUniqueId(),n);sender.sendMessage("Выдано.");t.sendMessage("§d✦ Администратор начислил тебе §b"+n+" Криссталлов!");return true;}
+            sender.sendMessage("§e/crystals [top|pay игрок сумма|give игрок сумма]");return true;
         }
-        if (name.equals("setspawn")) {
-            if (!(sender instanceof Player p)) { sender.sendMessage("Эту команду может выполнить только игрок."); return true; }
-            if (!p.hasPermission("alliancecore.setspawn")) { p.sendMessage("§cНедостаточно прав."); return true; }
-            saveLocation("spawn", p.getLocation()); p.sendMessage("§aСпавн сервера установлен!"); return true;
-        }
-        if (name.equals("spawn")) {
-            if (!(sender instanceof Player p)) { sender.sendMessage("Эту команду может выполнить только игрок."); return true; }
-            Location loc = loadLocation("spawn");
-            if (loc == null) { p.sendMessage("§cСпавн не установлен. Попроси администратора выполнить /setspawn."); return true; }
-            p.teleport(loc); p.sendMessage("§aТы телепортирован на спавн."); return true;
-        }
-        if (!(sender instanceof Player p)) { sender.sendMessage("Эту команду может выполнить только игрок."); return true; }
-        switch (name) {
-            case "sethome" -> { saveLocation("homes." + p.getUniqueId() + ".home", p.getLocation()); p.sendMessage("§aТвой дом сохранён!"); }
-            case "home" -> {
-                Location loc = loadLocation("homes." + p.getUniqueId() + ".home");
-                if (loc == null) { p.sendMessage("§cДом не установлен. Используй /sethome."); return true; }
-                p.teleport(loc); p.sendMessage("§aТы телепортирован домой.");
-            }
-            case "delhome" -> {
-                String path = "homes." + p.getUniqueId() + ".home";
-                if (!getConfig().contains(path)) { p.sendMessage("§cУ тебя нет установленного дома."); return true; }
-                getConfig().set(path, null); saveConfig(); p.sendMessage("§eТвой дом удалён.");
-            }
-            case "tpa" -> {
-                if (args.length != 1) { p.sendMessage("§eИспользование: /tpa <игрок>"); return true; }
-                Player target = Bukkit.getPlayerExact(args[0]);
-                if (target == null) { p.sendMessage("§cИгрок не найден или не в сети."); return true; }
-                if (target.equals(p)) { p.sendMessage("§cНельзя отправить запрос самому себе."); return true; }
-                teleportRequests.put(target.getUniqueId(), p.getUniqueId());
-                p.sendMessage("§aЗапрос отправлен игроку §f" + target.getName());
-                target.sendMessage("§e" + p.getName() + " §fхочет телепортироваться к тебе. §a/tpaccept §7или §c/tpdeny");
-                Bukkit.getScheduler().runTaskLater(this, () -> {
-                    if (Objects.equals(teleportRequests.get(target.getUniqueId()), p.getUniqueId())) {
-                        teleportRequests.remove(target.getUniqueId());
-                        if (p.isOnline()) p.sendMessage("§cЗапрос на телепортацию истёк.");
-                        if (target.isOnline()) target.sendMessage("§cЗапрос от " + p.getName() + " истёк.");
-                    }
-                }, 1200L);
-            }
-            case "tpaccept" -> {
-                UUID id = teleportRequests.remove(p.getUniqueId());
-                Player requester = id == null ? null : Bukkit.getPlayer(id);
-                if (requester == null) { p.sendMessage("§cНет активных запросов."); return true; }
-                requester.teleport(p.getLocation());
-                requester.sendMessage("§aЗапрос принят! Ты телепортирован к §f" + p.getName());
-                p.sendMessage("§aТы принял запрос от §f" + requester.getName());
-            }
-            case "tpdeny" -> {
-                UUID id = teleportRequests.remove(p.getUniqueId());
-                Player requester = id == null ? null : Bukkit.getPlayer(id);
-                if (requester == null) { p.sendMessage("§cНет активных запросов."); return true; }
-                requester.sendMessage("§cИгрок " + p.getName() + " отклонил запрос.");
-                p.sendMessage("§eЗапрос отклонён.");
-            }
-            case "region" -> {
-                if (args.length < 2 || !args[0].equalsIgnoreCase("name")) { p.sendMessage("§eИспользование: /region name <название>"); return true; }
-                String id = claimAt(p.getLocation());
-                if (id == null) { p.sendMessage("§cНаходись внутри своего региона."); return true; }
-                String path = "regions." + id;
-                if (!p.getUniqueId().toString().equals(getConfig().getString(path + ".owner"))) { p.sendMessage("§cЭто не твой регион."); return true; }
-                String title = String.join(" ", Arrays.copyOfRange(args, 1, args.length)).trim();
-                if (title.isEmpty() || title.length() > 32) { p.sendMessage("§cНазвание должно быть от 1 до 32 символов."); return true; }
-                getConfig().set(path + ".name", title); saveConfig(); updateClaimDisplay(id);
-                p.sendMessage("§aНазвание региона изменено: §f" + title);
-            }
-            case "ah" -> {
-                if (args.length == 0) { openAuction(p); return true; }
-                if (!args[0].equalsIgnoreCase("sell") || args.length != 2) {
-                    p.sendMessage("§eИспользование: /ah или /ah sell <цена>"); return true;
-                }
-                if (economy == null) { p.sendMessage("§cУстанови Vault и плагин экономики для аукциона."); return true; }
-                double price;
-                try { price = Double.parseDouble(args[1]); }
-                catch (NumberFormatException ex) { p.sendMessage("§cЦена должна быть числом."); return true; }
-                if (!Double.isFinite(price) || price <= 0) { p.sendMessage("§cЦена должна быть больше 0."); return true; }
-                ItemStack hand = p.getInventory().getItemInMainHand();
-                if (hand.getType() == Material.AIR) { p.sendMessage("§cВозьми предмет в основную руку."); return true; }
-                int id = getConfig().getInt("auction.next-id", 1);
-                String path = "auction.listings." + id;
-                getConfig().set(path + ".owner", p.getUniqueId().toString());
-                getConfig().set(path + ".seller", p.getName());
-                getConfig().set(path + ".price", price);
-                getConfig().set(path + ".item", hand.clone());
-                getConfig().set("auction.next-id", id + 1);
-                p.getInventory().setItemInMainHand(new ItemStack(Material.AIR));
-                saveConfig();
-                p.sendMessage("§aВыставлено за §e" + economy.format(price) + "§a. ID: §f" + id);
-            }
+        if(name.equals("crystalcase")){if(!(sender instanceof Player p)){sender.sendMessage("Только игрок.");return true;}openCrystalCase(p);return true;}
+        if(name.equals("dynamitg")){if(!(sender instanceof Player p)){sender.sendMessage("Эту команду может выполнить только игрок.");return true;}ItemStack item=new ItemStack(Material.TNT,1);ItemMeta meta=item.getItemMeta();meta.setDisplayName("§c§lДинамит Г");meta.setLore(List.of("§7Особый динамит AllianceCore","§eПоставь, чтобы активировать"));meta.getPersistentDataContainer().set(new NamespacedKey(this,"dynamit_g"),PersistentDataType.BYTE,(byte)1);item.setItemMeta(meta);Map<Integer,ItemStack> leftovers=p.getInventory().addItem(item);leftovers.values().forEach(stack->p.getWorld().dropItemNaturally(p.getLocation(),stack));p.sendMessage("§aТы получил §c§lДинамит Г§a!");return true;}
+        if(name.equals("setspawn")){if(!(sender instanceof Player p)){sender.sendMessage("Только игрок.");return true;}if(!p.hasPermission("alliancecore.setspawn")){p.sendMessage("§cНедостаточно прав.");return true;}saveLocation("spawn",p.getLocation());p.sendMessage("§aСпавн сервера установлен!");return true;}
+        if(name.equals("spawn")){if(!(sender instanceof Player p)){sender.sendMessage("Только игрок.");return true;}Location loc=loadLocation("spawn");if(loc==null){p.sendMessage("§cСпавн не установлен.");return true;}p.teleport(loc);p.sendMessage("§aТы телепортирован на спавн.");return true;}
+        if(!(sender instanceof Player p)){sender.sendMessage("Эту команду может выполнить только игрок.");return true;}
+        switch(name){
+            case "sethome"->{saveLocation("homes."+p.getUniqueId()+".home",p.getLocation());p.sendMessage("§aТвой дом сохранён!");}
+            case "home"->{Location loc=loadLocation("homes."+p.getUniqueId()+".home");if(loc==null){p.sendMessage("§cДом не установлен. Используй /sethome.");return true;}p.teleport(loc);p.sendMessage("§aТы телепортирован домой.");}
+            case "delhome"->{String path="homes."+p.getUniqueId()+".home";if(!getConfig().contains(path)){p.sendMessage("§cУ тебя нет установленного дома.");return true;}getConfig().set(path,null);saveConfig();p.sendMessage("§eТвой дом удалён.");}
+            case "tpa"->{if(args.length!=1){p.sendMessage("§eИспользование: /tpa <игрок>");return true;}Player target=Bukkit.getPlayerExact(args[0]);if(target==null||target.equals(p)){p.sendMessage("§cИгрок не найден или запрос самому себе.");return true;}teleportRequests.put(target.getUniqueId(),p.getUniqueId());p.sendMessage("§aЗапрос отправлен.");target.sendMessage("§e"+p.getName()+" хочет телепортироваться к тебе. §a/tpaccept §7или §c/tpdeny");Bukkit.getScheduler().runTaskLater(this,()->{if(Objects.equals(teleportRequests.get(target.getUniqueId()),p.getUniqueId())){teleportRequests.remove(target.getUniqueId());if(p.isOnline())p.sendMessage("§cЗапрос истёк.");}},1200L);}
+            case "tpaccept"->{UUID id=teleportRequests.remove(p.getUniqueId());Player requester=id==null?null:Bukkit.getPlayer(id);if(requester==null){p.sendMessage("§cНет активных запросов.");return true;}requester.teleport(p.getLocation());requester.sendMessage("§aЗапрос принят!");p.sendMessage("§aТелепортация выполнена.");}
+            case "tpdeny"->{UUID id=teleportRequests.remove(p.getUniqueId());Player requester=id==null?null:Bukkit.getPlayer(id);if(requester==null){p.sendMessage("§cНет активных запросов.");return true;}requester.sendMessage("§cЗапрос отклонён.");p.sendMessage("§eЗапрос отклонён.");}
+            case "region"->{if(args.length<2||!args[0].equalsIgnoreCase("name")){p.sendMessage("§e/region name <название>");return true;}String id=claimAt(p.getLocation());if(id==null){p.sendMessage("§cНаходись внутри своего региона.");return true;}String path="regions."+id;if(!p.getUniqueId().toString().equals(getConfig().getString(path+".owner"))){p.sendMessage("§cЭто не твой регион.");return true;}String title=String.join(" ",Arrays.copyOfRange(args,1,args.length)).trim();if(title.isEmpty()||title.length()>32){p.sendMessage("§cНазвание 1-32 символа.");return true;}getConfig().set(path+".name",title);saveConfig();updateClaimDisplay(id);p.sendMessage("§aНазвание изменено.");}
+            case "ah"->{if(args.length==0){openAuction(p);return true;}if(!args[0].equalsIgnoreCase("sell")||args.length!=2){p.sendMessage("§e/ah [sell <цена>]");return true;}if(economy==null){p.sendMessage("§cНужны Vault и экономика.");return true;}double price;try{price=Double.parseDouble(args[1]);}catch(Exception ex){p.sendMessage("§cЦена должна быть числом.");return true;}ItemStack hand=p.getInventory().getItemInMainHand();if(!Double.isFinite(price)||price<=0||hand.getType()==Material.AIR){p.sendMessage("§cЦена неверна или рука пуста.");return true;}int id=getConfig().getInt("auction.next-id",1);String path="auction.listings."+id;getConfig().set(path+".owner",p.getUniqueId().toString());getConfig().set(path+".seller",p.getName());getConfig().set(path+".price",price);getConfig().set(path+".item",hand.clone());getConfig().set("auction.next-id",id+1);p.getInventory().setItemInMainHand(new ItemStack(Material.AIR));saveConfig();p.sendMessage("§aЛот выставлен №"+id);}
         }
         return true;
     }
+    private void openAuction(Player p){AuctionHolder h=new AuctionHolder();Inventory inv=Bukkit.createInventory(h,54,"§8Аукцион");h.inventory=inv;ConfigurationSection sec=getConfig().getConfigurationSection("auction.listings");if(sec!=null){int slot=0;for(String id:sec.getKeys(false)){if(slot>=45)break;ItemStack it=sec.getItemStack(id+".item");if(it==null||it.getType()==Material.AIR)continue;ItemStack d=it.clone();ItemMeta m=d.getItemMeta();List<String> lore=m.hasLore()&&m.getLore()!=null?new ArrayList<>(m.getLore()):new ArrayList<>();lore.add("§7Продавец: §f"+sec.getString(id+".seller"));lore.add("§7Цена: §e"+sec.getDouble(id+".price"));m.setLore(lore);d.setItemMeta(m);inv.setItem(slot,d);h.listingBySlot.put(slot,id);slot++;}}p.openInventory(inv);}
+    @EventHandler public void onAuctionClick(InventoryClickEvent e){if(!(e.getView().getTopInventory().getHolder() instanceof AuctionHolder h))return;e.setCancelled(true);if(!(e.getWhoClicked() instanceof Player buyer)||e.getClickedInventory()!=e.getView().getTopInventory())return;String id=h.listingBySlot.get(e.getSlot());if(id==null||economy==null)return;String path="auction.listings."+id;if(!getConfig().contains(path))return;UUID owner;try{owner=UUID.fromString(getConfig().getString(path+".owner",""));}catch(Exception ex){return;}double price=getConfig().getDouble(path+".price");if(owner.equals(buyer.getUniqueId())||economy.getBalance(buyer)<price)return;ItemStack item=getConfig().getItemStack(path+".item");if(item==null)return;var w=economy.withdrawPlayer(buyer,price);if(!w.transactionSuccess())return;Player seller=Bukkit.getPlayer(owner);if(seller!=null)economy.depositPlayer(seller,price);else getConfig().set("auction.pending-payments."+owner,getConfig().getDouble("auction.pending-payments."+owner,0)+price);getConfig().set(path,null);saveConfig();buyer.getInventory().addItem(item);buyer.sendMessage("§aПокупка совершена!");if(seller!=null)seller.sendMessage("§aЛот продан!");openAuction(buyer);}
+    private static final class AuctionHolder implements InventoryHolder{Inventory inventory;final Map<Integer,String> listingBySlot=new HashMap<>();public Inventory getInventory(){return inventory;}}
 
-    private void openAuction(Player p) {
-        AuctionHolder holder = new AuctionHolder();
-        Inventory inv = Bukkit.createInventory(holder, 54, "§8Аукцион §7| §f/ah sell <цена>");
-        holder.inventory = inv;
-        ConfigurationSection section = getConfig().getConfigurationSection("auction.listings");
-        if (section != null) {
-            int slot = 0;
-            for (String id : section.getKeys(false)) {
-                if (slot >= 45) break;
-                ItemStack item = section.getItemStack(id + ".item");
-                if (item == null || item.getType() == Material.AIR) continue;
-                ItemStack display = item.clone();
-                ItemMeta meta = display.getItemMeta();
-                if (meta != null) {
-                    List<String> lore = meta.hasLore() && meta.getLore() != null ? new ArrayList<>(meta.getLore()) : new ArrayList<>();
-                    lore.add("§7Продавец: §f" + section.getString(id + ".seller", "???"));
-                    double price = section.getDouble(id + ".price");
-                    lore.add("§7Цена: §e" + (economy == null ? price : economy.format(price)));
-                    lore.add("§aНажми, чтобы купить");
-                    meta.setLore(lore); display.setItemMeta(meta);
-                }
-                inv.setItem(slot, display); holder.listingBySlot.put(slot, id); slot++;
-            }
-        }
-        p.openInventory(inv);
-    }
-
-    @EventHandler public void onAuctionClick(InventoryClickEvent e) {
-        if (!(e.getView().getTopInventory().getHolder() instanceof AuctionHolder holder)) return;
-        e.setCancelled(true);
-        if (!(e.getWhoClicked() instanceof Player buyer) || e.getClickedInventory() != e.getView().getTopInventory()) return;
-        String id = holder.listingBySlot.get(e.getSlot());
-        if (id == null) return;
-        if (economy == null) { buyer.sendMessage("§cЭкономика не подключена."); return; }
-        String path = "auction.listings." + id;
-        if (!getConfig().contains(path)) { buyer.sendMessage("§cЛот уже куплен или удалён."); openAuction(buyer); return; }
-        UUID owner;
-        try { owner = UUID.fromString(getConfig().getString(path + ".owner", "")); }
-        catch (IllegalArgumentException ex) { buyer.sendMessage("§cОшибка владельца лота."); return; }
-        if (owner.equals(buyer.getUniqueId())) { buyer.sendMessage("§cНельзя купить собственный лот."); return; }
-        double price = getConfig().getDouble(path + ".price");
-        if (economy.getBalance(buyer) < price) { buyer.sendMessage("§cНедостаточно денег. Нужно: " + economy.format(price)); return; }
-        ItemStack item = getConfig().getItemStack(path + ".item");
-        if (item == null || item.getType() == Material.AIR) { buyer.sendMessage("§cПредмет лота не найден."); return; }
-        var result = economy.withdrawPlayer(buyer, price);
-        if (!result.transactionSuccess()) { buyer.sendMessage("§cНе удалось списать деньги: " + result.errorMessage); return; }
-        Player seller = Bukkit.getPlayer(owner);
-        if (seller != null) economy.depositPlayer(seller, price);
-        else getConfig().set("auction.pending-payments." + owner, getConfig().getDouble("auction.pending-payments." + owner, 0) + price);
-        getConfig().set(path, null); saveConfig();
-        Map<Integer, ItemStack> leftovers = buyer.getInventory().addItem(item);
-        leftovers.values().forEach(stack -> buyer.getWorld().dropItemNaturally(buyer.getLocation(), stack));
-        buyer.sendMessage("§aТы купил предмет за §e" + economy.format(price) + "§a!");
-        if (seller != null) seller.sendMessage("§aТвой лот №" + id + " куплен за §e" + economy.format(price) + "§a.");
-        openAuction(buyer);
-    }
-
-    private static final class AuctionHolder implements InventoryHolder {
-        Inventory inventory;
-        final Map<Integer, String> listingBySlot = new HashMap<>();
-        @Override public Inventory getInventory() { return inventory; }
-    }
-
-
-    // Any placed block creates a protected 15x15x15 claim centered on it.
-    private static final int CLAIM_RADIUS = 7;
-
-    private ConfigurationSection claims() { return getConfig().getConfigurationSection("regions"); }
-
-    private boolean claimContains(Location loc, String id) {
-        String path = "regions." + id;
-        if (loc.getWorld() == null || !loc.getWorld().getName().equals(getConfig().getString(path + ".world"))) return false;
-        return Math.abs(loc.getBlockX() - getConfig().getInt(path + ".x")) <= CLAIM_RADIUS
-            && Math.abs(loc.getBlockY() - getConfig().getInt(path + ".y")) <= CLAIM_RADIUS
-            && Math.abs(loc.getBlockZ() - getConfig().getInt(path + ".z")) <= CLAIM_RADIUS;
-    }
-
-    private String claimAt(Location loc) {
-        ConfigurationSection section = claims();
-        if (section == null) return null;
-        for (String id : section.getKeys(false)) if (claimContains(loc, id)) return id;
-        return null;
-    }
-
-    private String claimCoreAt(Location loc) {
-        ConfigurationSection section = claims();
-        if (section == null || loc.getWorld() == null) return null;
-        for (String id : section.getKeys(false)) {
-            String path = "regions." + id;
-            if (loc.getWorld().getName().equals(getConfig().getString(path + ".world"))
-                && loc.getBlockX() == getConfig().getInt(path + ".x")
-                && loc.getBlockY() == getConfig().getInt(path + ".y")
-                && loc.getBlockZ() == getConfig().getInt(path + ".z")) return id;
-        }
-        return null;
-    }
-
-    private boolean canBuildInClaim(Location loc, UUID player) {
-        String id = claimAt(loc);
-        return id == null || player.toString().equals(getConfig().getString("regions." + id + ".owner"));
-    }
-
-    private void updateClaimDisplay(String id) {
-        String path = "regions." + id;
-        World world = Bukkit.getWorld(getConfig().getString(path + ".world", ""));
-        if (world == null) return;
-        UUID entityId = null;
-        try { entityId = UUID.fromString(getConfig().getString(path + ".display", "")); } catch (IllegalArgumentException ignored) {}
-        TextDisplay display = entityId == null ? null : (Bukkit.getEntity(entityId) instanceof TextDisplay td ? td : null);
-        if (display == null || !display.isValid()) {
-            Location at = new Location(world, getConfig().getInt(path + ".x") + 0.5, getConfig().getInt(path + ".y") + 1.7, getConfig().getInt(path + ".z") + 0.5);
-            display = world.spawn(at, TextDisplay.class);
-            display.setBillboard(Display.Billboard.CENTER); display.setSeeThrough(true); display.setShadowed(true);
-            getConfig().set(path + ".display", display.getUniqueId().toString());
-        }
-        display.setText("§6§l" + getConfig().getString(path + ".name", "Регион") + "\n§cПрочность: §f" + getConfig().getInt(path + ".durability", 100) + "§7/§f" + getConfig().getInt(path + ".maxDurability", 100));
-        saveConfig();
-    }
-    private void removeClaimDisplay(String id) {
-        try { Entity e = Bukkit.getEntity(UUID.fromString(getConfig().getString("regions." + id + ".display", ""))); if (e != null) e.remove(); } catch (IllegalArgumentException ignored) {}
-    }
-    @EventHandler public void onDynamitGPlace(BlockPlaceEvent event) {
-        ItemStack held = event.getItemInHand();
-        ItemMeta meta = held.getItemMeta();
-        if (meta == null || !meta.getPersistentDataContainer().has(new NamespacedKey(this, "dynamit_g"), PersistentDataType.BYTE)) return;
-        event.setCancelled(true);
-        Location at = event.getBlockPlaced().getLocation().add(0.5, 0.0, 0.5);
-        TNTPrimed tnt = at.getWorld().spawn(at, TNTPrimed.class);
-        tnt.setFuseTicks(80);
-        tnt.setCustomName("§c§lДинамит Г");
-        tnt.setCustomNameVisible(true);
-        tnt.setSource(event.getPlayer());
-        if (held.getAmount() <= 1) event.getPlayer().getInventory().setItemInMainHand(new ItemStack(Material.AIR));
-        else held.setAmount(held.getAmount() - 1);
-        event.getPlayer().sendMessage("§cДинамит Г активирован! §e80 тиков до взрыва.");
-    }
-
-    @EventHandler public void onClaimPlace(BlockPlaceEvent event) {
-        ItemMeta placedMeta = event.getItemInHand().getItemMeta();
-        if (placedMeta != null && placedMeta.getPersistentDataContainer().has(new NamespacedKey(this, "dynamit_g"), PersistentDataType.BYTE)) return;
-        if (event.isCancelled()) return;
-        Location loc = event.getBlockPlaced().getLocation();
-        Player player = event.getPlayer();
-        if (!canBuildInClaim(loc, player.getUniqueId())) {
-            event.setCancelled(true);
-            player.sendMessage("§cЭто территория другого игрока!");
-            return;
-        }
-        if (claimAt(loc) != null) {
-            event.setCancelled(true);
-            player.sendMessage("§cНельзя разместить регион внутри другого региона.");
-            return;
-        }
-        ConfigurationSection section = claims();
-        if (section != null) {
-            for (String id : section.getKeys(false)) {
-                String path = "regions." + id;
-                if (!loc.getWorld().getName().equals(getConfig().getString(path + ".world"))) continue;
-                int dx = Math.abs(loc.getBlockX() - getConfig().getInt(path + ".x"));
-                int dy = Math.abs(loc.getBlockY() - getConfig().getInt(path + ".y"));
-                int dz = Math.abs(loc.getBlockZ() - getConfig().getInt(path + ".z"));
-                if (dx <= CLAIM_RADIUS * 2 && dy <= CLAIM_RADIUS * 2 && dz <= CLAIM_RADIUS * 2) {
-                    event.setCancelled(true);
-                    player.sendMessage("§cРегионы не должны пересекаться!");
-                    return;
-                }
-            }
-        }
-        String id = UUID.randomUUID().toString();
-        String path = "regions." + id;
-        getConfig().set(path + ".world", loc.getWorld().getName());
-        getConfig().set(path + ".x", loc.getBlockX());
-        getConfig().set(path + ".y", loc.getBlockY());
-        getConfig().set(path + ".z", loc.getBlockZ());
-        getConfig().set(path + ".owner", player.getUniqueId().toString());
-        getConfig().set(path + ".ownerName", player.getName());
-        getConfig().set(path + ".name", "Регион " + player.getName());
-        getConfig().set(path + ".durability", 100); getConfig().set(path + ".maxDurability", 100);
-        saveConfig(); updateClaimDisplay(id);
-        player.sendMessage("§aСоздан регион §e15×15×15§a! Название и прочность отображаются над ядром: §e100/100");
-        player.sendMessage("§7ПКМ по ядру с алмазом: +10 прочности. /region name <название>");
-    }
-
-    @EventHandler public void onClaimBreak(BlockBreakEvent event) {
-        Location loc = event.getBlock().getLocation();
-        Player player = event.getPlayer();
-        String coreId = claimCoreAt(loc);
-        if (coreId != null) {
-            String path = "regions." + coreId;
-            if (player.getUniqueId().toString().equals(getConfig().getString(path + ".owner"))) {
-                removeClaimDisplay(coreId); getConfig().set(path, null); saveConfig();
-                player.sendMessage("§eРегион удалён, защита снята."); return;
-            }
-            int hp = getConfig().getInt(path + ".durability", 100) - 1;
-            getConfig().set(path + ".durability", hp);
-            if (hp > 0) {
-                event.setCancelled(true); updateClaimDisplay(coreId);
-                player.sendMessage("§cПрочность ядра: §e" + hp + "§7/§e" + getConfig().getInt(path + ".maxDurability", 100)); return;
-            }
-            removeClaimDisplay(coreId); getConfig().set(path, null); saveConfig();
-            player.sendMessage("§cЯдро разрушено! Регион больше не защищён."); return;
-        }
-        if (!canBuildInClaim(loc, player.getUniqueId())) {
-            event.setCancelled(true);
-            player.sendMessage("§cЭто территория другого игрока!");
-        }
-    }
-
-    @EventHandler public void onClaimInteract(PlayerInteractEvent event) {
-        if (event.getAction() != Action.RIGHT_CLICK_BLOCK || event.getClickedBlock() == null) return;
-        String coreId = claimCoreAt(event.getClickedBlock().getLocation());
-        if (coreId != null) {
-            String path = "regions." + coreId; Player player = event.getPlayer();
-            if (player.getUniqueId().toString().equals(getConfig().getString(path + ".owner"))) {
-                ItemStack hand = player.getInventory().getItemInMainHand();
-                if (hand.getType() == Material.DIAMOND) {
-                    int hp = getConfig().getInt(path + ".durability", 100), maxHp = getConfig().getInt(path + ".maxDurability", 100);
-                    if (maxHp >= 1000) player.sendMessage("§eРегион достиг максимума: 1000 прочности.");
-                    else {
-                        int increase = Math.min(10, 1000 - maxHp), newMax = maxHp + increase, newHp = Math.min(newMax, hp + increase);
-                        if (hand.getAmount() <= 1) player.getInventory().setItemInMainHand(new ItemStack(Material.AIR)); else hand.setAmount(hand.getAmount() - 1);
-                        getConfig().set(path + ".durability", newHp); getConfig().set(path + ".maxDurability", newMax);
-                        saveConfig(); updateClaimDisplay(coreId);
-                        player.sendMessage("§aПрочность увеличена! §e" + newHp + "§7/§e" + newMax);
-                    }
-                    event.setCancelled(true); return;
-                }
-            }
-        }
-        if (!canBuildInClaim(event.getClickedBlock().getLocation(), event.getPlayer().getUniqueId())) {
-            event.setCancelled(true);
-            event.getPlayer().sendMessage("§cЭто территория другого игрока!");
-        }
-    }
-
-    @EventHandler public void onClaimBlockExplosion(BlockExplodeEvent event) {
-        event.blockList().removeIf(block -> claimAt(block.getLocation()) != null);
-    }
-
-    @EventHandler public void onClaimEntityExplosion(EntityExplodeEvent event) {
-        event.blockList().removeIf(block -> claimAt(block.getLocation()) != null);
-    }
-
-    private void saveLocation(String path, Location loc) {
-        getConfig().set(path + ".world", loc.getWorld().getName());
-        getConfig().set(path + ".x", loc.getX()); getConfig().set(path + ".y", loc.getY());
-        getConfig().set(path + ".z", loc.getZ()); getConfig().set(path + ".yaw", loc.getYaw());
-        getConfig().set(path + ".pitch", loc.getPitch()); saveConfig();
-    }
-
-    private Location loadLocation(String path) {
-        ConfigurationSection section = getConfig().getConfigurationSection(path);
-        if (section == null) return null;
-        String worldName = section.getString("world");
-        World world = worldName == null ? null : Bukkit.getWorld(worldName);
-        if (world == null) return null;
-        return new Location(world, section.getDouble("x"), section.getDouble("y"), section.getDouble("z"),
-                (float) section.getDouble("yaw"), (float) section.getDouble("pitch"));
-    }
+    private static final int CLAIM_RADIUS=7;
+    private ConfigurationSection claims(){return getConfig().getConfigurationSection("regions");}
+    private boolean claimContains(Location l,String id){String p="regions."+id;return l.getWorld()!=null&&l.getWorld().getName().equals(getConfig().getString(p+".world"))&&Math.abs(l.getBlockX()-getConfig().getInt(p+".x"))<=CLAIM_RADIUS&&Math.abs(l.getBlockY()-getConfig().getInt(p+".y"))<=CLAIM_RADIUS&&Math.abs(l.getBlockZ()-getConfig().getInt(p+".z"))<=CLAIM_RADIUS;}
+    private String claimAt(Location l){ConfigurationSection s=claims();if(s==null)return null;for(String id:s.getKeys(false))if(claimContains(l,id))return id;return null;}
+    private String claimCoreAt(Location l){ConfigurationSection s=claims();if(s==null||l.getWorld()==null)return null;for(String id:s.getKeys(false)){String p="regions."+id;if(l.getWorld().getName().equals(getConfig().getString(p+".world"))&&l.getBlockX()==getConfig().getInt(p+".x")&&l.getBlockY()==getConfig().getInt(p+".y")&&l.getBlockZ()==getConfig().getInt(p+".z"))return id;}return null;}
+    private boolean canBuildInClaim(Location l,UUID u){String id=claimAt(l);return id==null||u.toString().equals(getConfig().getString("regions."+id+".owner"));}
+    private void updateClaimDisplay(String id){String p="regions."+id;World w=Bukkit.getWorld(getConfig().getString(p+".world",""));if(w==null)return;TextDisplay d=null;try{Entity e=Bukkit.getEntity(UUID.fromString(getConfig().getString(p+".display","")));if(e instanceof TextDisplay td)d=td;}catch(Exception ignored){}if(d==null||!d.isValid()){d=w.spawn(new Location(w,getConfig().getInt(p+".x")+.5,getConfig().getInt(p+".y")+1.7,getConfig().getInt(p+".z")+.5),TextDisplay.class);d.setBillboard(Display.Billboard.CENTER);d.setSeeThrough(true);d.setShadowed(true);getConfig().set(p+".display",d.getUniqueId().toString());}d.setText("§6§l"+getConfig().getString(p+".name","Регион")+"\n§cПрочность: §f"+getConfig().getInt(p+".durability",100)+"§7/§f"+getConfig().getInt(p+".maxDurability",100));saveConfig();}
+    private void removeClaimDisplay(String id){try{Entity e=Bukkit.getEntity(UUID.fromString(getConfig().getString("regions."+id+".display","")));if(e!=null)e.remove();}catch(Exception ignored){}}
+    @EventHandler public void onDynamitGPlace(BlockPlaceEvent e){ItemStack h=e.getItemInHand();ItemMeta m=h.getItemMeta();if(m==null||!m.getPersistentDataContainer().has(new NamespacedKey(this,"dynamit_g"),PersistentDataType.BYTE))return;e.setCancelled(true);Location at=e.getBlockPlaced().getLocation().add(.5,0,.5);TNTPrimed t=at.getWorld().spawn(at,TNTPrimed.class);t.setFuseTicks(80);t.setCustomName("§c§lДинамит Г");t.setCustomNameVisible(true);t.setSource(e.getPlayer());if(h.getAmount()<=1)e.getPlayer().getInventory().setItemInMainHand(new ItemStack(Material.AIR));else h.setAmount(h.getAmount()-1);e.getPlayer().sendMessage("§cДинамит Г активирован!");}
+    @EventHandler public void onClaimPlace(BlockPlaceEvent e){ItemMeta m=e.getItemInHand().getItemMeta();if(m!=null&&m.getPersistentDataContainer().has(new NamespacedKey(this,"dynamit_g"),PersistentDataType.BYTE))return;if(e.isCancelled())return;Location l=e.getBlockPlaced().getLocation();Player p=e.getPlayer();if(!canBuildInClaim(l,p.getUniqueId())){e.setCancelled(true);p.sendMessage("§cЧужая территория!");return;}if(claimAt(l)!=null){e.setCancelled(true);return;}ConfigurationSection s=claims();if(s!=null)for(String id:s.getKeys(false)){String path="regions."+id;if(!l.getWorld().getName().equals(getConfig().getString(path+".world")))continue;if(Math.abs(l.getBlockX()-getConfig().getInt(path+".x"))<=14&&Math.abs(l.getBlockY()-getConfig().getInt(path+".y"))<=14&&Math.abs(l.getBlockZ()-getConfig().getInt(path+".z"))<=14){e.setCancelled(true);p.sendMessage("§cРегионы пересекаются!");return;}}String id=UUID.randomUUID().toString(),path="regions."+id;getConfig().set(path+".world",l.getWorld().getName());getConfig().set(path+".x",l.getBlockX());getConfig().set(path+".y",l.getBlockY());getConfig().set(path+".z",l.getBlockZ());getConfig().set(path+".owner",p.getUniqueId().toString());getConfig().set(path+".ownerName",p.getName());getConfig().set(path+".name","Регион "+p.getName());getConfig().set(path+".durability",100);getConfig().set(path+".maxDurability",100);saveConfig();updateClaimDisplay(id);p.sendMessage("§aСоздан регион 15×15×15!");}
+    @EventHandler public void onClaimBreak(BlockBreakEvent e){Location l=e.getBlock().getLocation();Player p=e.getPlayer();String id=claimCoreAt(l);if(id!=null){String path="regions."+id;if(p.getUniqueId().toString().equals(getConfig().getString(path+".owner"))){removeClaimDisplay(id);getConfig().set(path,null);saveConfig();p.sendMessage("§eРегион удалён.");return;}int hp=getConfig().getInt(path+".durability",100)-1;getConfig().set(path+".durability",hp);if(hp>0){e.setCancelled(true);updateClaimDisplay(id);p.sendMessage("§cПрочность ядра: "+hp);return;}removeClaimDisplay(id);getConfig().set(path,null);saveConfig();p.sendMessage("§cРегион разрушен!");return;}if(!canBuildInClaim(l,p.getUniqueId())){e.setCancelled(true);p.sendMessage("§cЧужая территория!");}}
+    @EventHandler public void onClaimInteract(PlayerInteractEvent e){if(e.getAction()!=Action.RIGHT_CLICK_BLOCK||e.getClickedBlock()==null)return;String id=claimCoreAt(e.getClickedBlock().getLocation());if(id!=null){String path="regions."+id;Player p=e.getPlayer();if(p.getUniqueId().toString().equals(getConfig().getString(path+".owner"))&&p.getInventory().getItemInMainHand().getType()==Material.DIAMOND){int max=getConfig().getInt(path+".maxDurability",100),hp=getConfig().getInt(path+".durability",100);if(max<1000){int inc=Math.min(10,1000-max);getConfig().set(path+".maxDurability",max+inc);getConfig().set(path+".durability",Math.min(max+inc,hp+inc));p.getInventory().getItemInMainHand().setAmount(p.getInventory().getItemInMainHand().getAmount()-1);saveConfig();updateClaimDisplay(id);p.sendMessage("§aПрочность улучшена!");}e.setCancelled(true);return;}}if(!canBuildInClaim(e.getClickedBlock().getLocation(),e.getPlayer().getUniqueId())){e.setCancelled(true);e.getPlayer().sendMessage("§cЧужая территория!");}}
+    @EventHandler public void onClaimBlockExplosion(BlockExplodeEvent e){e.blockList().removeIf(b->claimAt(b.getLocation())!=null);}
+    @EventHandler public void onClaimEntityExplosion(EntityExplodeEvent e){e.blockList().removeIf(b->claimAt(b.getLocation())!=null);}
+    private void saveLocation(String path,Location l){getConfig().set(path+".world",l.getWorld().getName());getConfig().set(path+".x",l.getX());getConfig().set(path+".y",l.getY());getConfig().set(path+".z",l.getZ());getConfig().set(path+".yaw",l.getYaw());getConfig().set(path+".pitch",l.getPitch());saveConfig();}
+    private Location loadLocation(String path){ConfigurationSection s=getConfig().getConfigurationSection(path);if(s==null)return null;World w=Bukkit.getWorld(s.getString("world",""));if(w==null)return null;return new Location(w,s.getDouble("x"),s.getDouble("y"),s.getDouble("z"),(float)s.getDouble("yaw"),(float)s.getDouble("pitch"));}
 }
