@@ -203,6 +203,46 @@ public final class AllianceCore extends JavaPlugin implements Listener {
  
     @Override public boolean onCommand(CommandSender sender, Command command, String label, String[] args) {
         String name=command.getName().toLowerCase(Locale.ROOT);
+        if(name.equals("mega")) {
+            if(!sender.hasPermission("alliancecore.megavaip")) {
+                sender.sendMessage("§cНедостаточно прав. Требуется alliancecore.megavaip.");
+                return true;
+            }
+            if(args.length!=1 || !args[0].equalsIgnoreCase("vaip")) {
+                sender.sendMessage("§cМЕГА-ВАЙП удалит все блоки и сущности в загруженных мирах, регионы, дома, лоты аукциона и ожидаемые выплаты.");
+                sender.sendMessage("§aТитулы, донат-ранги и Криссталлы сохранятся.");
+                sender.sendMessage("§eДля подтверждения: §f/mega vaip");
+                return true;
+            }
+            if(sender instanceof Player player && !player.isOp()) {
+                sender.sendMessage("§cЗапускать мега-вайп может только оператор или консоль.");
+                return true;
+            }
+            Bukkit.broadcastMessage("§4§l[МЕГА-ВАЙП] §cУдаление мира и игровых данных начинается!");
+            for(World world : Bukkit.getWorlds()) {
+                for(Player online : new ArrayList<>(world.getPlayers())) {
+                    online.kickPlayer("§cМега-вайп мира. Зайди после завершения.");
+                }
+                world.getEntities().forEach(entity -> {
+                    if(!(entity instanceof Player)) entity.remove();
+                });
+                // Regenerate every loaded chunk's terrain by unloading and deleting its region files is unsafe in-process.
+                // Instead clear all blocks in loaded chunks; world folders/level metadata and spawn settings remain.
+                for(org.bukkit.Chunk chunk : world.getLoadedChunks()) {
+                    int minY=world.getMinHeight(), maxY=world.getMaxHeight();
+                    for(int x=0;x<16;x++) for(int z=0;z<16;z++) for(int y=minY;y<maxY;y++) {
+                        chunk.getBlock(x,y,z).setType(Material.AIR,false);
+                    }
+                }
+            }
+            ConfigurationSection regions=getConfig().getConfigurationSection("regions");
+            if(regions!=null) for(String id:new ArrayList<>(regions.getKeys(false))) removeClaimDisplay(id);
+            for(String key : List.of("homes","regions","auction.listings","auction.pending-payments","auction.next-id")) getConfig().set(key,null);
+            saveConfig();
+            Bukkit.broadcastMessage("§a§l[МЕГА-ВАЙП] §fБлоки, регионы, дома, аукцион и выплаты очищены. Титулы, донат и Криссталлы сохранены.");
+            sender.sendMessage("§aМега-вайп завершён. Титулы/донат/Криссталлы не тронуты.");
+            return true;
+        }
         if(name.equals("vaip")) {
             if(!sender.hasPermission("alliancecore.vaip")) {
                 sender.sendMessage("§cНедостаточно прав. Требуется alliancecore.vaip.");
