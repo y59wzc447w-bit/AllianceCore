@@ -33,7 +33,7 @@ public final class TabManager {
             String footer = formatLines(plugin.getConfig().getStringList("tab.footer"), player, online, max, ip);
             player.setPlayerListHeaderFooter(header, footer);
 
-            String nameFormat = plugin.getConfig().getString("tab.player-name-format", "§7» §f%player%");
+            String nameFormat = plugin.getConfig().getString("tab.player-name-format", "§7» §f%title%%rank%%player%");
             player.setPlayerListName(format(nameFormat, player, online, max, ip));
         }
     }
