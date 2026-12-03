@@ -203,6 +203,29 @@ public final class AllianceCore extends JavaPlugin implements Listener {
  
     @Override public boolean onCommand(CommandSender sender, Command command, String label, String[] args) {
         String name=command.getName().toLowerCase(Locale.ROOT);
+        if(name.equals("rtp")) {
+            if(!(sender instanceof Player p)){sender.sendMessage("Команда только для игрока.");return true;}
+            World world=p.getWorld();
+            java.util.concurrent.ThreadLocalRandom random=java.util.concurrent.ThreadLocalRandom.current();
+            for(int attempt=0;attempt<60;attempt++){
+                int x=p.getLocation().getBlockX()+random.nextInt(-1001,1001);
+                int z=p.getLocation().getBlockZ()+random.nextInt(-1001,1001);
+                if(!world.getWorldBorder().isInside(new Location(world,x,world.getMinHeight(),z)))continue;
+                int y=world.getHighestBlockYAt(x,z);
+                if(y<=world.getMinHeight()||y>=world.getMaxHeight()-2)continue;
+                Location ground=new Location(world,x,y,z);
+                Material floor=ground.getBlock().getType();
+                if(!floor.isSolid()||floor==Material.MAGMA_BLOCK||floor==Material.CACTUS||floor==Material.CAMPFIRE||floor==Material.SOUL_CAMPFIRE)continue;
+                Location destination=ground.add(0.5,1,0.5);
+                if(!destination.getBlock().isPassable()||!destination.clone().add(0,1,0).getBlock().isPassable())continue;
+                if(destination.distanceSquared(world.getSpawnLocation())<22500)continue;
+                p.teleport(destination);
+                p.sendMessage("§a✦ Ты телепортирован в случайное безопасное место!");
+                return true;
+            }
+            p.sendMessage("§cНе удалось найти безопасное место. Попробуй /rtp ещё раз.");
+            return true;
+        }
         if(name.equals("mega")) {
             if(!sender.hasPermission("alliancecore.megavaip")) {
                 sender.sendMessage("§cНедостаточно прав. Требуется alliancecore.megavaip.");
