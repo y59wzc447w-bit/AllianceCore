@@ -3,7 +3,7 @@ version: '${version}'
 main: ru.alliancegroup.alliancecore.AllianceCore
 api-version: '1.21'
 author: AllianceGroup
-description: Homes, spawn, teleport requests and auction house.
+description: AllianceCore server features, Crystal currency and donation case.
 softdepend: [Vault]
 
 commands:
@@ -41,8 +41,17 @@ commands:
   region:
     description: Manage your region name.
     usage: /region name <name>
+  crystals:
+    description: Crystal currency wallet and transfers.
+    usage: /crystals [top|pay|give]
+  crystalcase:
+    description: Open the Crystal donation case GUI.
+    usage: /crystalcase
 
 permissions:
   alliancecore.setspawn:
     description: Allows setting the server spawn.
+    default: op
+  alliancecore.crystals.admin:
+    description: Allows granting Crystal currency.
     default: op
