@@ -218,11 +218,12 @@ public final class AllianceCore extends JavaPlugin implements Listener {
                 sender.sendMessage("§cЗапускать мега-вайп может только оператор или консоль.");
                 return true;
             }
-            List<World> worlds=new ArrayList<>(Bukkit.getWorlds());
-            List<String> names=new ArrayList<>();
-            for(World world:worlds) names.add(world.getName());
-            Bukkit.broadcastMessage("§4§l[МЕГА-ВАЙП] §cИгроки отключаются, все миры будут пересозданы!");
-            for(Player online:new ArrayList<>(Bukkit.getOnlinePlayers())) online.kickPlayer("§cПолный вайп. Подключись после завершения.");
+            List<World> worlds=new ArrayList<>();
+            for(World world:Bukkit.getWorlds()) if(!world.getName().equalsIgnoreCase("spawn")) worlds.add(world);
+            if(worlds.isEmpty()) { sender.sendMessage("§eВсе миры кроме spawn уже отсутствуют; игровой вайп данных выполнен."); }
+
+            Bukkit.broadcastMessage("§4§l[МЕГА-ВАЙП] §cИгроки отключаются, все миры кроме spawn будут пересозданы!");
+            for(Player online:new ArrayList<>(Bukkit.getOnlinePlayers())) online.kickPlayer("§cМега-вайп. Подключись после завершения.");
             Bukkit.getScheduler().runTaskLater(this,()->{
                 for(World world:worlds) {
                     String worldName=world.getName();
@@ -253,7 +254,7 @@ public final class AllianceCore extends JavaPlugin implements Listener {
                 for(String key:List.of("homes","regions","auction.listings","auction.pending-payments","auction.next-id")) getConfig().set(key,null);
                 saveConfig();
                 Bukkit.broadcastMessage("§a§l[МЕГА-ВАЙП] §fМиры пересозданы, регионы/дома/аукцион очищены.");
-                sender.sendMessage("§aПолный вайп завершён. Титулы, донат-ранги и Криссталлы сохранены.");
+                sender.sendMessage("§aВайп завершён. Мир spawn сохранён; титулы, донат-ранги и Криссталлы сохранены.");
             },20L);
             return true;
         }
