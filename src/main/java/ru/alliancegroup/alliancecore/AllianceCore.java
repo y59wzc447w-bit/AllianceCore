@@ -137,6 +137,43 @@ public final class AllianceCore extends JavaPlugin implements Listener {
     private void openDonateShop(Player p){DonateHolder h=new DonateHolder();Inventory inv=Bukkit.createInventory(h,27,"§8✦ §6Донат-магазин §8✦");h.inventory=inv;for(int i=0;i<RANKS.length;i++){Material mat=switch(i){case 0->Material.COPPER_INGOT;case 1->Material.IRON_INGOT;case 2->Material.GOLD_INGOT;case 3->Material.DIAMOND;case 4->Material.AMETHYST_SHARD;default->Material.NETHER_STAR;};ItemStack it=new ItemStack(mat);ItemMeta m=it.getItemMeta();m.setDisplayName(RANK_COLORS[i]+"§l"+RANKS[i]);String current=playerRank(p.getUniqueId());int currentIx=rankIndex(current);List<String> lore=new ArrayList<>(List.of("§7Цена: §b"+RANK_PRICES[i]+" Криссталлов","§7Твой баланс: §b"+crystals(p.getUniqueId()),"§7Текущий ранг: §f"+(currentIx<0?"Без ранга":RANKS[currentIx]),"","§eНажми для покупки"));if(i==0)lore.add("§7+1 дополнительный дом");if(i==1)lore.add("§7+2 дополнительных дома");if(i==2)lore.add("§7+4 дополнительных дома");if(i==3)lore.add("§7+6 дополнительных домов");if(i==4)lore.add("§7+10 дополнительных домов");if(i==5)lore.add("§7Особый титул Alliance");m.setLore(lore);it.setItemMeta(m);inv.setItem(new int[]{10,11,12,13,14,15}[i],it);}ItemStack balance=new ItemStack(Material.PRISMARINE_CRYSTALS);ItemMeta bm=balance.getItemMeta();bm.setDisplayName("§bКриссталлы: §f"+crystals(p.getUniqueId()));bm.setLore(List.of("§7Получить баланс: /crystals","§7Кейс: /crystalcase"));balance.setItemMeta(bm);inv.setItem(22,balance);p.openInventory(inv);}
     private void buyRank(Player p,int index){String current=playerRank(p.getUniqueId());int old=rankIndex(current);if(index<=old){p.sendMessage("§cУ тебя уже этот ранг или выше.");return;}int price=RANK_PRICES[index];if(!takeCrystals(p,price)){p.sendMessage("§cНе хватает Криссталлов. Нужно: §b"+price);return;}getConfig().set("donate.ranks."+p.getUniqueId(),RANKS[index]);saveConfig();applyRank(p);p.sendMessage("§aТы приобрёл ранг "+RANK_COLORS[index]+RANKS[index]+"§a!");Bukkit.broadcastMessage("§8[§6ДОНАТ§8] §e"+p.getName()+" §fприобрёл ранг "+RANK_COLORS[index]+RANKS[index]+"§f!");}
     private static final class DonateHolder implements InventoryHolder{Inventory inventory;public Inventory getInventory(){return inventory;}}
+    private static final class TitleHolder implements InventoryHolder { Inventory inventory; public Inventory getInventory(){return inventory;} }
+    private void openTitleMenu(Player p) {
+        TitleHolder holder=new TitleHolder();
+        Inventory inv=Bukkit.createInventory(holder,27,"§8✦ §cТитулы §8✦"); holder.inventory=inv;
+        String[] titles={"Босс Сервера","Легенда","Бог","Меценат","Воин","Новичок"};
+        Material[] icons={Material.NETHER_STAR,Material.DRAGON_EGG,Material.TOTEM_OF_UNDYING,Material.GOLD_BLOCK,Material.DIAMOND_SWORD,Material.OAK_SIGN};
+        int[] slots={10,11,12,13,14,15};
+        for(int i=0;i<titles.length;i++){
+            ItemStack it=new ItemStack(icons[i]); ItemMeta m=it.getItemMeta();
+            m.setDisplayName(titleGradient(titles[i]));
+            m.setLore(List.of("§7Титул: §f"+titles[i],"","§eНажми, чтобы установить"));
+            it.setItemMeta(m); inv.setItem(slots[i],it);
+        }
+        ItemStack clear=new ItemStack(Material.BARRIER); ItemMeta cm=clear.getItemMeta();
+        cm.setDisplayName("§cУбрать титул"); cm.setLore(List.of("§7Снять текущий титул")); clear.setItemMeta(cm); inv.setItem(22,clear);
+        p.openInventory(inv);
+    }
+    private void setTitle(Player p,String title) {
+        if(title==null||title.isBlank()) getConfig().set("titles."+p.getUniqueId(),null);
+        else getConfig().set("titles."+p.getUniqueId(),title);
+        saveConfig(); applyRank(p); if(tabManager!=null)tabManager.updateAll();
+        p.sendMessage(title==null?"§aТитул снят.":"§aТитул установлен: "+titleGradient(title));
+    }
+    @EventHandler public void onTitleMenuClick(InventoryClickEvent e) {
+        if(!(e.getView().getTopInventory().getHolder() instanceof TitleHolder))return;
+        e.setCancelled(true);
+        if(!(e.getWhoClicked() instanceof Player p)||e.getClickedInventory()!=e.getView().getTopInventory())return;
+        switch(e.getRawSlot()){
+            case 10 -> setTitle(p,"Босс Сервера");
+            case 11 -> setTitle(p,"Легенда");
+            case 12 -> setTitle(p,"Бог");
+            case 13 -> setTitle(p,"Меценат");
+            case 14 -> setTitle(p,"Воин");
+            case 15 -> setTitle(p,"Новичок");
+            case 22 -> setTitle(p,null);
+        }
+    }
     @EventHandler public void onCustomGuiClick(InventoryClickEvent e){if(e.getView().getTopInventory().getHolder() instanceof CaseHolder){e.setCancelled(true);if(e.getWhoClicked() instanceof Player p&&e.getRawSlot()==13)openCase(p);return;}if(e.getView().getTopInventory().getHolder() instanceof DonateHolder){e.setCancelled(true);if(!(e.getWhoClicked() instanceof Player p)||e.getClickedInventory()!=e.getView().getTopInventory())return;int slot=e.getRawSlot();int[] slots={10,11,12,13,14,15};for(int i=0;i<slots.length;i++)if(slot==slots[i]){p.closeInventory();buyRank(p,i);return;}}}
 \n    @Override public boolean onCommand(CommandSender sender, Command command, String label, String[] args) {
         String name=command.getName().toLowerCase(Locale.ROOT);
