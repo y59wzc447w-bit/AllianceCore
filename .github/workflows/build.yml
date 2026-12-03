@@ -56,10 +56,10 @@ jobs:
       - name: Assemble HolyFake resource pack
         shell: bash
         run: |
-          mkdir -p pack-build/assets/minecraft/font resource-pack
+          mkdir -p pack-build/assets/alliance/font resource-pack
           cp resource-pack-src/pack.mcmeta pack-build/pack.mcmeta
-          cp resource-pack-src/assets/minecraft/font/default.json pack-build/assets/minecraft/font/default.json
-          base64 -d resource-pack-src/alliance_icon.png.base64 > pack-build/assets/minecraft/font/alliance_icon.png
+          cp resource-pack-src/assets/alliance/font/icons.json pack-build/assets/alliance/font/icons.json
+          base64 -d resource-pack-src/alliance_icon.png.base64 > pack-build/assets/alliance/font/alliance_icon.png
           (cd pack-build && zip -qr ../resource-pack/HolyFake-ResourcePack.zip .)
 
       - name: Upload plugin JAR
