@@ -40,6 +40,8 @@ public final class AllianceCore extends JavaPlugin implements Listener {
     private final Map<UUID, UUID> teleportRequests = new HashMap<>();
     private final Set<UUID> openingCases = new HashSet<>();
     private static final int CASE_PRICE = 100;
+    private static final int TITLE_CASE_PRICE = 50;
+    private final Set<UUID> openingTitleCases = new HashSet<>();
 
     @Override public void onEnable() {
         saveDefaultConfig();
@@ -89,6 +91,29 @@ public final class AllianceCore extends JavaPlugin implements Listener {
         },40L);
     }
     private static final class CaseHolder implements InventoryHolder { Inventory inventory; @Override public Inventory getInventory(){return inventory;} }
+    private static final class TitleCaseHolder implements InventoryHolder { Inventory inventory; @Override public Inventory getInventory(){return inventory;} }
+    private void openTitleCase(Player p) {
+        TitleCaseHolder h=new TitleCaseHolder(); Inventory inv=Bukkit.createInventory(h,27,"§8✦ §dКейс титулов §8✦"); h.inventory=inv;
+        for(int s:new int[]{0,1,2,3,4,5,6,7,8,9,10,11,15,16,17,18,19,20,21,23,24,25,26}) inv.setItem(s,glass());
+        ItemStack it=new ItemStack(Material.NETHER_STAR); ItemMeta m=it.getItemMeta(); m.setDisplayName("§d§lОткрыть кейс титулов");
+        m.setLore(List.of("§7Цена: §b50 Криссталлов","§7Баланс: §b"+crystals(p.getUniqueId()),"","§eНажми, чтобы испытать удачу!")); it.setItemMeta(m); inv.setItem(13,it); p.openInventory(inv);
+    }
+    private void rollTitleCase(Player p) {
+        if(!openingTitleCases.add(p.getUniqueId())) return;
+        if(!takeCrystals(p,TITLE_CASE_PRICE)){p.sendMessage("§cНужно 50 Криссталлов!");openingTitleCases.remove(p.getUniqueId());return;}
+        p.closeInventory(); p.sendMessage("§d✦ Кейс титулов открывается...");
+        Bukkit.getScheduler().runTaskLater(this,()->{
+            openingTitleCases.remove(p.getUniqueId()); if(!p.isOnline())return;
+            String[] prizes={"Новичок","Воин","Меценат","Бог","Легенда","Босс Сервера"};
+            int roll=new Random().nextInt(100); int ix=roll<35?0:roll<65?1:roll<85?2:roll<95?3:roll<99?4:5;
+            String prize=prizes[ix]; setTitle(p,prize);
+            Bukkit.broadcastMessage("§8[§d✦§8] §e"+p.getName()+" §fвыиграл титул "+titleGradient(prize)+" §fиз кейса!");
+        },40L);
+    }
+    @EventHandler public void onTitleCaseClick(InventoryClickEvent e) {
+        if(!(e.getView().getTopInventory().getHolder() instanceof TitleCaseHolder))return;
+        e.setCancelled(true); if(e.getWhoClicked() instanceof Player p && e.getClickedInventory()==e.getView().getTopInventory() && e.getRawSlot()==13)rollTitleCase(p);
+    }
 
 
     private static final String[] RANKS={"Bronze","Silver","Gold","Diamond","Mystic","Alliance"};
@@ -204,7 +229,8 @@ public final class AllianceCore extends JavaPlugin implements Listener {
             if(args[0].equalsIgnoreCase("give")&&sender.hasPermission("alliancecore.crystals.admin")&&args.length==3){Player t=Bukkit.getPlayerExact(args[1]);long n;try{n=Long.parseLong(args[2]);}catch(Exception ex){sender.sendMessage("Неверная сумма.");return true;}if(t==null||n<=0){sender.sendMessage("Игрок онлайн и сумма > 0 обязательны.");return true;}addCrystals(t.getUniqueId(),n);sender.sendMessage("Выдано.");t.sendMessage("§d✦ Администратор начислил тебе §b"+n+" Криссталлов!");return true;}
             sender.sendMessage("§e/crystals [top|pay игрок сумма|give игрок сумма]");return true;
         }
-        if(name.equals("crystalcase")){if(!(sender instanceof Player p)){sender.sendMessage("Только игрок.");return true;}openCrystalCase(p);return true;}\n        if(name.equals("donate")){if(!(sender instanceof Player p)){sender.sendMessage("Только игрок.");return true;}openDonateShop(p);return true;}
+        if(name.equals("crystalcase")){if(!(sender instanceof Player p)){sender.sendMessage("Только игрок.");return true;}openCrystalCase(p);return true;}\n        if(name.equals("titlecase")){if(!(sender instanceof Player p)){sender.sendMessage("Только игрок.");return true;}openTitleCase(p);return true;}
+        if(name.equals("donate")){if(!(sender instanceof Player p)){sender.sendMessage("Только игрок.");return true;}openDonateShop(p);return true;}
         if(name.equals("dynamitg")){if(!(sender instanceof Player p)){sender.sendMessage("Эту команду может выполнить только игрок.");return true;}ItemStack item=new ItemStack(Material.TNT,1);ItemMeta meta=item.getItemMeta();meta.setDisplayName("§c§lДинамит Г");meta.setLore(List.of("§7Особый динамит AllianceCore","§eПоставь, чтобы активировать"));meta.getPersistentDataContainer().set(new NamespacedKey(this,"dynamit_g"),PersistentDataType.BYTE,(byte)1);item.setItemMeta(meta);Map<Integer,ItemStack> leftovers=p.getInventory().addItem(item);leftovers.values().forEach(stack->p.getWorld().dropItemNaturally(p.getLocation(),stack));p.sendMessage("§aТы получил §c§lДинамит Г§a!");return true;}
         if(name.equals("setspawn")){if(!(sender instanceof Player p)){sender.sendMessage("Только игрок.");return true;}if(!p.hasPermission("alliancecore.setspawn")){p.sendMessage("§cНедостаточно прав.");return true;}saveLocation("spawn",p.getLocation());p.sendMessage("§aСпавн сервера установлен!");return true;}
         if(name.equals("spawn")){if(!(sender instanceof Player p)){sender.sendMessage("Только игрок.");return true;}Location loc=loadLocation("spawn");if(loc==null){p.sendMessage("§cСпавн не установлен.");return true;}p.teleport(loc);p.sendMessage("§aТы телепортирован на спавн.");return true;}
