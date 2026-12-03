@@ -4,7 +4,7 @@ tab:
   server-ip: "play.yourserver.ru"
 
   # Формат ника в списке игроков
-  player-name-format: "&7» &f%player%"
+  player-name-format: "&7» &f%title%%rank%%player%"
 
   # Верх TAB. Поддерживаются: %online%, %max%, %ip%, %player%
   header:
