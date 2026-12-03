@@ -44,6 +44,9 @@ commands:
   crystals:
     description: Crystal currency wallet and transfers.
     usage: /crystals [top|pay|give]
+  titlecase:
+    description: Open the 50 Crystal title loot case.
+    usage: /titlecase
   crystalcase:
     description: Open the Crystal donation case GUI.
     usage: /crystalcase
