@@ -203,6 +203,37 @@ public final class AllianceCore extends JavaPlugin implements Listener {
  
     @Override public boolean onCommand(CommandSender sender, Command command, String label, String[] args) {
         String name=command.getName().toLowerCase(Locale.ROOT);
+        if(name.equals("vaip")) {
+            if(!sender.hasPermission("alliancecore.vaip")) {
+                sender.sendMessage("§cНедостаточно прав. Требуется alliancecore.vaip.");
+                return true;
+            }
+            if(args.length!=1 || !args[0].equalsIgnoreCase("confirm")) {
+                sender.sendMessage("§cВНИМАНИЕ: вайп удалит игровые данные игроков (дома, регионы, титулы, ранги, Криссталлы, аукцион).");
+                sender.sendMessage("§eДля подтверждения: §f/vaip confirm");
+                return true;
+            }
+            if(sender instanceof Player player && !player.isOp()) {
+                sender.sendMessage("§cПодтверждать вайп может только консоль или оператор.");
+                return true;
+            }
+            for(Player online : Bukkit.getOnlinePlayers()) {
+                online.sendMessage("§c§l[ВАЙП] §eАдминистратор запустил вайп игровых данных!");
+            }
+            ConfigurationSection regions = getConfig().getConfigurationSection("regions");
+            if(regions != null) {
+                for(String id : new ArrayList<>(regions.getKeys(false))) removeClaimDisplay(id);
+            }
+            // Clear persisted player/economy/claim data, retaining unrelated server settings and spawn.
+            for(String key : List.of("homes", "regions", "titles", "donate.ranks", "crystals.balances",
+                    "auction.listings", "auction.pending-payments", "auction.next-id")) {
+                getConfig().set(key, null);
+            }
+            saveConfig();
+            Bukkit.broadcastMessage("§a§l[ВАЙП] §fИгровые данные очищены. Мир и спавн сохранены.");
+            sender.sendMessage("§aВайп игровых данных завершён. Миры и спавн не удалялись.");
+            return true;
+        }
         if(name.equals("title")) {
             if(sender instanceof Player player && args.length==0){openTitleMenu(player);return true;}
             if(!sender.hasPermission("alliancecore.title.admin")) { sender.sendMessage("§cНедостаточно прав."); return true; }
