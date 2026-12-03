@@ -352,6 +352,14 @@ public final class AllianceCore extends JavaPlugin implements Listener {
     @EventHandler public void onClaimInteract(PlayerInteractEvent e){if(e.getAction()!=Action.RIGHT_CLICK_BLOCK||e.getClickedBlock()==null)return;String id=claimCoreAt(e.getClickedBlock().getLocation());if(id!=null){String path="regions."+id;Player p=e.getPlayer();if(p.getUniqueId().toString().equals(getConfig().getString(path+".owner"))&&p.getInventory().getItemInMainHand().getType()==Material.DIAMOND){int max=getConfig().getInt(path+".maxDurability",100),hp=getConfig().getInt(path+".durability",100);if(max<1000){int inc=Math.min(10,1000-max);getConfig().set(path+".maxDurability",max+inc);getConfig().set(path+".durability",Math.min(max+inc,hp+inc));p.getInventory().getItemInMainHand().setAmount(p.getInventory().getItemInMainHand().getAmount()-1);saveConfig();updateClaimDisplay(id);p.sendMessage("§aПрочность улучшена!");}e.setCancelled(true);return;}}if(!canBuildInClaim(e.getClickedBlock().getLocation(),e.getPlayer().getUniqueId())){e.setCancelled(true);e.getPlayer().sendMessage("§cЧужая территория!");}}
     @EventHandler public void onClaimBlockExplosion(BlockExplodeEvent e){e.blockList().removeIf(b->claimAt(b.getLocation())!=null);}
     @EventHandler public void onClaimEntityExplosion(EntityExplodeEvent e){e.blockList().removeIf(b->claimAt(b.getLocation())!=null);}
+    private void deleteRecursively(java.io.File file) throws java.io.IOException {
+        if(!file.exists()) return;
+        try(java.util.stream.Stream<java.nio.file.Path> paths=java.nio.file.Files.walk(file.toPath())) {
+            for(java.nio.file.Path path:paths.sorted(java.util.Comparator.reverseOrder()).toList()) {
+                java.nio.file.Files.delete(path);
+            }
+        }
+    }
     private void saveLocation(String path,Location l){getConfig().set(path+".world",l.getWorld().getName());getConfig().set(path+".x",l.getX());getConfig().set(path+".y",l.getY());getConfig().set(path+".z",l.getZ());getConfig().set(path+".yaw",l.getYaw());getConfig().set(path+".pitch",l.getPitch());saveConfig();}
     private Location loadLocation(String path){ConfigurationSection s=getConfig().getConfigurationSection(path);if(s==null)return null;World w=Bukkit.getWorld(s.getString("world",""));if(w==null)return null;return new Location(w,s.getDouble("x"),s.getDouble("y"),s.getDouble("z"),(float)s.getDouble("yaw"),(float)s.getDouble("pitch"));}
 }
