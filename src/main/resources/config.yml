@@ -1,7 +1,7 @@
 # Настройки кастомного TAB (список игроков)
 tab:
   server-ip: "holyfake.falix.gg"
-  player-name-format: "&8[&d✦&8] &f%rank%%player%"
+  player-name-format: "&8[&d✦&8] &f%title%%rank%%player%"
   header:
     - "&8&m━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
     - "&d&l✦ HOLY&f&lFAKE ✦"
