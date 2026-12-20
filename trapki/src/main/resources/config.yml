@@ -1,0 +1,49 @@
+# Длительность клетки в секундах.
+duration-seconds: 5
+
+# Радиус клетки. Значение 2 = клетка 5x5x5.
+size-radius: 2
+
+# Дальность поиска игрока по направлению взгляда.
+target-range: 8.0
+target-ray-size: 0.8
+
+# Задержка между успешными использованиями.
+cooldown-seconds: 3
+
+# Материал блока клетки.
+cage-material: OBSIDIAN
+
+# Предмет, который отображается как трапка.
+item-material: PRISMARINE_SHARD
+
+# true: временно заменять блоки по периметру клетки и восстанавливать их.
+# Контейнеры и защищённые блоки не заменяются.
+replace-existing-blocks: true
+
+# Дополнительные материалы, которые нельзя заменять.
+protected-materials:
+  - CHEST
+  - TRAPPED_CHEST
+  - BARREL
+  - ENDER_CHEST
+  - SPAWNER
+  - BEACON
+  - SHULKER_BOX
+
+# Миры, где трапки запрещены.
+blocked-worlds: []
+
+messages:
+  no-permission: '&cУ тебя нет прав на это действие.'
+  cooldown: '&cПодожди ещё {seconds} сек. перед использованием трапки.'
+  no-target: '&cПосмотри на игрока в пределах 8 блоков.'
+  invalid-target: '&cНельзя поймать этого игрока.'
+  world-blocked: '&cВ этом мире трапки запрещены.'
+  cannot-place: '&cНе удалось поставить трапку: место занято другой трапкой или находится вне границ мира.'
+  trap-created: '&aТы поймал игрока &e{player}&a в трапку!'
+  trapped: '&cИгрок &e{player}&c поймал тебя в трапку!'
+  player-not-found: '&cИгрок не найден или не в сети.'
+  given: '&aВыдано {amount} трапок игроку {player}.'
+  reloaded: '&aКонфигурация Trapki перезагружена.'
+  help: '&bTrapki: &f/trapki give <игрок> [количество] &7| &f/trapki reload'
