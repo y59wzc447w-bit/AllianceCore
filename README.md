@@ -30,12 +30,15 @@
 
 Если экономика не подключена, телепортация и команды дома/спавна всё равно работают, но покупка и выставление лотов отключены.
 
+## Trapki (отдельный модуль)
+В папке `trapki/` находится самостоятельный Paper-плагин временной PvP-клетки. Он собирается отдельно командой `gradle :trapki:build`. Команды: `/trapki give <игрок> [количество]` и `/trapki reload`. Настройки хранятся в `plugins/Trapki/config.yml`.
+
 ## Автоматическая сборка
-GitHub Actions собирает проект при каждом push в `main`. JAR скачивается в **Actions → последний успешный запуск → Artifacts**.
+GitHub Actions собирает проект при каждом push в `main`. JAR скачивается в **Actions → последний успешный запуск → Artifacts**. Для Trapki есть отдельный workflow **Build Trapki**.
 
 ## Установка
-1. Скопируй JAR в папку сервера `plugins`.
+1. Скопируй нужный JAR в папку сервера `plugins`.
 2. Перезапусти Paper.
-3. От OP выполни `/setspawn`.
+3. От OP выполни `/setspawn` для AllianceCore.
 
-Конфигурация и данные находятся в `plugins/AllianceCore/config.yml`.
+Конфигурация и данные AllianceCore находятся в `plugins/AllianceCore/config.yml`.
