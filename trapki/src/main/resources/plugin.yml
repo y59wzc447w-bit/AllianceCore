@@ -1,0 +1,18 @@
+name: Trapki
+version: '${version}'
+main: ru.alliance.trapki.TrapkiPlugin
+api-version: '1.21.11'
+author: AllianceGroup
+description: Temporary PvP trap cages for Paper 1.21.11
+commands:
+  trapki:
+    description: Trapki management command
+    usage: /trapki [give|reload]
+    aliases: [trap]
+permissions:
+  trapki.use:
+    description: Allows players to use trapki items
+    default: true
+  trapki.admin:
+    description: Allows giving trapki items and reloading the plugin
+    default: op
