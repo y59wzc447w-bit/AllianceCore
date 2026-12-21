@@ -268,26 +268,41 @@ public final class TrapkiPlugin extends JavaPlugin implements Listener, CommandE
                 descriptor = new String(input.readAllBytes(), StandardCharsets.UTF_8);
             }
 
-            if (!Pattern.compile("(?m)^name\\s*:\\s*['\\"]?Trapki['\\"]?\\s*$").matcher(descriptor).find()
-                    || !Pattern.compile("(?m)^main\\s*:\\s*ru\\.alliance\\.trapki\\.TrapkiPlugin\\s*$")
-                    .matcher(descriptor).find()) {
+            String pluginName = yamlValue(descriptor, "name");
+            String mainClass = yamlValue(descriptor, "main");
+            String jarVersion = extractVersion(yamlValue(descriptor, "version"));
+
+            if (!"Trapki".equals(pluginName)
+                    || !"ru.alliance.trapki.TrapkiPlugin".equals(mainClass)) {
                 throw new IOException("The downloaded JAR is not the expected Alliance Trapki plugin.");
             }
-
-            String jarVersion = extractVersionFromDescriptor(descriptor);
             if (jarVersion == null || !jarVersion.equals(expectedVersion)) {
                 throw new IOException("The downloaded JAR version does not match the GitHub release asset.");
             }
         }
     }
 
-    private String extractVersionFromDescriptor(String descriptor) {
-        Matcher matcher = Pattern.compile("(?m)^version\\s*:\\s*['\\"]?([^'\\"\\s]+)")
-                .matcher(descriptor);
-        return matcher.find() ? extractVersion(matcher.group(1)) : null;
+    private String yamlValue(String yaml, String key) {
+        String prefix = key + ":";
+        for (String line : yaml.split("\\R")) {
+            String trimmed = line.trim();
+            if (!trimmed.startsWith(prefix)) continue;
+
+            String value = trimmed.substring(prefix.length()).trim();
+            if (value.length() >= 2) {
+                char first = value.charAt(0);
+                char last = value.charAt(value.length() - 1);
+                if ((first == '\'' && last == '\'') || (first == '"' && last == '"')) {
+                    value = value.substring(1, value.length() - 1);
+                }
+            }
+            return value;
+        }
+        return null;
     }
 
     private String extractVersion(String value) {
+        if (value == null) return null;
         Matcher matcher = Pattern.compile("(\\d+)\\.(\\d+)\\.(\\d+)").matcher(value);
         return matcher.find() ? matcher.group(1) + "." + matcher.group(2) + "." + matcher.group(3) : null;
     }
@@ -314,25 +329,30 @@ public final class TrapkiPlugin extends JavaPlugin implements Listener, CommandE
     }
 
     private String extractJsonArray(String json, String key) {
-        Matcher matcher = Pattern.compile("\"" + Pattern.quote(key) + "\"\\s*:\\s*\\[")
-                .matcher(json);
-        if (!matcher.find()) return null;
+        String keyToken = "\"" + key + "\"";
+        int keyIndex = json.indexOf(keyToken);
+        if (keyIndex < 0) return null;
 
-        int start = matcher.end();
+        int start = json.indexOf('[', keyIndex + keyToken.length());
+        if (start < 0) return null;
+
         int depth = 1;
         boolean inString = false;
         boolean escaped = false;
-        for (int i = start; i < json.length(); i++) {
+        for (int i = start + 1; i < json.length(); i++) {
             char c = json.charAt(i);
             if (inString) {
                 if (escaped) escaped = false;
-                else if (c == '\\\\') escaped = true;
-                else if (c == '\"') inString = false;
+                else if (c == '\\') escaped = true;
+                else if (c == '"') inString = false;
                 continue;
             }
-            if (c == '\"') inString = true;
+            if (c == '"') inString = true;
             else if (c == '[') depth++;
-            else if (c == ']' && --depth == 0) return json.substring(start, i);
+            else if (c == ']') {
+                depth--;
+                if (depth == 0) return json.substring(start + 1, i);
+            }
         }
         return null;
     }
@@ -348,11 +368,11 @@ public final class TrapkiPlugin extends JavaPlugin implements Listener, CommandE
             char c = jsonArray.charAt(i);
             if (inString) {
                 if (escaped) escaped = false;
-                else if (c == '\\\\') escaped = true;
-                else if (c == '\"') inString = false;
+                else if (c == '\\') escaped = true;
+                else if (c == '"') inString = false;
                 continue;
             }
-            if (c == '\"') inString = true;
+            if (c == '"') inString = true;
             else if (c == '{') {
                 if (depth == 0) start = i;
                 depth++;
@@ -368,11 +388,52 @@ public final class TrapkiPlugin extends JavaPlugin implements Listener, CommandE
     }
 
     private String extractJsonString(String jsonObject, String key) {
-        Matcher matcher = Pattern.compile("\"" + Pattern.quote(key)
-                + "\"\\s*:\\s*\"((?:\\\\.|[^\"\\\\])*)\"")
-                .matcher(jsonObject);
-        if (!matcher.find()) return null;
-        return matcher.group(1).replace("\\\\/", "/").replace("\\\\u0026", "&");
+        String keyToken = "\"" + key + "\"";
+        int keyIndex = jsonObject.indexOf(keyToken);
+        if (keyIndex < 0) return null;
+
+        int colon = jsonObject.indexOf(':', keyIndex + keyToken.length());
+        if (colon < 0) return null;
+
+        int start = colon + 1;
+        while (start < jsonObject.length() && Character.isWhitespace(jsonObject.charAt(start))) start++;
+        if (start >= jsonObject.length() || jsonObject.charAt(start) != '"') return null;
+
+        StringBuilder value = new StringBuilder();
+        boolean escaped = false;
+        for (int i = start + 1; i < jsonObject.length(); i++) {
+            char c = jsonObject.charAt(i);
+            if (escaped) {
+                switch (c) {
+                    case '"': value.append('"'); break;
+                    case '\\': value.append('\\'); break;
+                    case '/': value.append('/'); break;
+                    case 'b': value.append('\b'); break;
+                    case 'f': value.append('\f'); break;
+                    case 'n': value.append('\n'); break;
+                    case 'r': value.append('\r'); break;
+                    case 't': value.append('\t'); break;
+                    case 'u':
+                        if (i + 4 >= jsonObject.length()) return null;
+                        try {
+                            value.append((char) Integer.parseInt(jsonObject.substring(i + 1, i + 5), 16));
+                            i += 4;
+                        } catch (NumberFormatException exception) {
+                            return null;
+                        }
+                        break;
+                    default: value.append(c);
+                }
+                escaped = false;
+            } else if (c == '\\') {
+                escaped = true;
+            } else if (c == '"') {
+                return value.toString();
+            } else {
+                value.append(c);
+            }
+        }
+        return null;
     }
 
     private void sendOnMainThread(CommandSender sender, String message) {
