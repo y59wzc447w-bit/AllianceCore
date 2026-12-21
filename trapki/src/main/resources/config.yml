@@ -1,11 +1,11 @@
 # Длительность клетки в секундах.
-duration-seconds: 5
+duration-seconds: 10
 
 # Радиус клетки. Значение 2 = клетка 5x5x5.
 size-radius: 2
 
 # Задержка между успешными использованиями.
-cooldown-seconds: 3
+cooldown-seconds: 30
 
 # Материал блока клетки.
 cage-material: OBSIDIAN
