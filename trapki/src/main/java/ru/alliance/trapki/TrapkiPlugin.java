@@ -131,7 +131,9 @@ public final class TrapkiPlugin extends JavaPlugin implements Listener, CommandE
         }
 
         cooldowns.put(shooter.getUniqueId(), now + cooldownMillis);
-        consumeOne(shooter);
+        if (getConfig().getBoolean("consume-on-use", false)) {
+            consumeOne(shooter);
+        }
         String activationMessage = getConfig().getString(
                 "messages.self-activated",
                 "&aДомик-ловушка появился вокруг тебя!"
@@ -322,7 +324,13 @@ public final class TrapkiPlugin extends JavaPlugin implements Listener, CommandE
         meta.lore(List.of(
                 Component.text("ПКМ для активации вокруг себя", NamedTextColor.GRAY).decoration(TextDecoration.ITALIC, false),
                 Component.text("Создаёт временный домик-ловушку", NamedTextColor.DARK_GRAY)
-                        .decoration(TextDecoration.ITALIC, false)
+                        .decoration(TextDecoration.ITALIC, false),
+                Component.text(
+                        getConfig().getBoolean("consume-on-use", false)
+                                ? "Расходуется при использовании"
+                                : "Не расходуется при использовании",
+                        NamedTextColor.GRAY
+                ).decoration(TextDecoration.ITALIC, false)
         ));
         meta.getPersistentDataContainer().set(trapItemKey, PersistentDataType.BYTE, (byte) 1);
         item.setItemMeta(meta);
