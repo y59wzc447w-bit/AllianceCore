@@ -1,22 +1,14 @@
 # HolikFake website
 
-Static Minecraft server website for **https://HolyFake.com/**.
+Free static website hosted by GitHub Pages.
 
-## Publish with GitHub Pages
+**Website address:** https://y59wzc447w-bit.github.io/AllianceCore/
+
+## Enable GitHub Pages
 1. Open https://github.com/y59wzc447w-bit/AllianceCore/settings/pages
 2. Under **Build and deployment**, choose **Deploy from a branch**.
 3. Select branch **main** and folder **/docs**, then Save.
-4. In **Custom domain**, enter `HolyFake.com` and Save (the `CNAME` file is also included).
-5. After DNS records resolve, enable **Enforce HTTPS**.
-
-## DNS records for the apex domain
-At the registrar/DNS provider for HolyFake.com, add four `A` records with host/name `@`:
-- 185.199.108.153
-- 185.199.109.153
-- 185.199.110.153
-- 185.199.111.153
-
-For `www`, add a `CNAME` record with host `www` and target `y59wzc447w-bit.github.io`. Remove conflicting records for the same host. DNS changes may take up to 24 hours to propagate. HTTPS can take additional time while GitHub provisions a certificate.
+4. Do not enter a Custom domain. The free `github.io` address does not require DNS records or a purchased domain.
 
 ## Server information
 Minecraft Java 1.21.11  
