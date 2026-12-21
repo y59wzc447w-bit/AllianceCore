@@ -4,6 +4,7 @@ import net.milkbowl.vault.economy.Economy;
 import org.bukkit.Bukkit;
 import org.bukkit.Location;
 import org.bukkit.World;
+import org.bukkit.attribute.Attribute;
 import org.bukkit.Material;
 import org.bukkit.NamespacedKey;
 import org.bukkit.persistence.PersistentDataType;
@@ -29,12 +30,15 @@ import org.bukkit.inventory.Inventory;
 import org.bukkit.inventory.InventoryHolder;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.inventory.meta.ItemMeta;
+import org.bukkit.inventory.meta.Damageable;
 import org.bukkit.plugin.RegisteredServiceProvider;
 import org.bukkit.plugin.java.JavaPlugin;
 
 import java.util.*;
 
 public final class AllianceCore extends JavaPlugin implements Listener {
+    // Private OWNER rank: bound to the server owner's Minecraft UUID from the supplied server log.
+    private static final UUID OWNER_UUID = UUID.fromString("02148792-83e9-3989-9b89-4ff3fc26b241");
     private Economy economy;
     private TabManager tabManager;
     private final Map<UUID, UUID> teleportRequests = new HashMap<>();
@@ -92,6 +96,10 @@ public final class AllianceCore extends JavaPlugin implements Listener {
         sendResourcePack(event.getPlayer());
         if (tabManager != null) tabManager.updateAll();
         applyRank(event.getPlayer());
+        if (OWNER_UUID.equals(event.getPlayer().getUniqueId())) {
+            event.getPlayer().sendTitle("§c§lOWNER", "§6Добро пожаловать, владелец HolyFake!", 10, 60, 10);
+            Bukkit.broadcastMessage("§8[§c§lOWNER§8] §f" + event.getPlayer().getName() + " §eзашёл на HolyFake!");
+        }
         if (economy == null) return;
         String path = "auction.pending-payments." + event.getPlayer().getUniqueId();
         double amount = getConfig().getDouble(path, 0);
@@ -149,11 +157,20 @@ public final class AllianceCore extends JavaPlugin implements Listener {
     }
 
 
+    // Public ranks only. OWNER is private and is never listed or purchasable.
     private static final String[] RANKS={"Bronze","Silver","Gold","Diamond","Mystic","Alliance"};
     private static final int[] RANK_PRICES={250,750,1500,3000,6000,12000};
     private static final String[] RANK_COLORS={"§6","§f","§e","§b","§d","§6§l"};
-    private int rankIndex(String rank){for(int i=0;i<RANKS.length;i++)if(RANKS[i].equalsIgnoreCase(rank))return i;return -1;}
-    private String playerRank(UUID id){return getConfig().getString("donate.ranks."+id,"None");}
+    private int rankIndex(String rank) {
+        if (rank != null && rank.equalsIgnoreCase("OWNER")) return RANKS.length;
+        for (int i=0;i<RANKS.length;i++) if (RANKS[i].equalsIgnoreCase(rank)) return i;
+        return -1;
+    }
+    private String playerRank(UUID id) {
+        if (OWNER_UUID.equals(id)) return "OWNER";
+        String configured = getConfig().getString("donate.ranks." + id, "None");
+        return configured.equalsIgnoreCase("OWNER") ? "None" : configured;
+    }
     private String gradientRank(int ix) {
         return switch(ix) {
             case 0 -> "§x§9§1§4§7§4§7B§x§9§A§4§6§4§6r§x§A§3§4§6§4§6o§x§A§D§4§5§4§5n§x§B§6§4§5§4§5z§x§B§F§4§4§4§4e";
@@ -161,7 +178,8 @@ public final class AllianceCore extends JavaPlugin implements Listener {
             case 2 -> "§x§8§F§6§0§0§0G§x§A§8§7§0§0§0o§x§C§1§8§0§0§0l§x§D§A§9§0§0§0d";
             case 3 -> "§x§2§7§8§D§F§FD§x§4§8§A§5§F§Fi§x§6§9§B§D§F§Fa§x§8§A§D§5§F§Fm§x§A§B§E§D§F§Fo§x§C§C§F§F§F§Fn§x§E§E§F§F§F§Fd";
             case 4 -> "§x§6§B§2§9§A§FM§x§8§6§3§C§B§Fy§x§A§1§4§F§C§Fs§x§B§C§6§2§D§Ft§x§D§7§7§5§E§Fi§x§F§2§8§8§F§Fc";
-            default -> "§x§F§F§D§7§0§0A§x§F§F§B§8§0§0l§x§F§F§9§9§0§0l§x§F§F§7§A§0§0i§x§F§F§5§B§0§0a§x§F§F§3§C§0§0n§x§F§F§1§D§0§0c§x§E§F§0§0§0§0e";
+            case 5 -> "§x§F§F§D§7§0§0A§x§F§F§B§8§0§0l§x§F§F§9§9§0§0l§x§F§F§7§A§0§0i§x§F§F§5§B§0§0a§x§F§F§3§C§0§0n§x§F§F§1§D§0§0c§x§E§F§0§0§0§0e";
+            default -> "§x§F§F§1§5§1§5O§x§F§F§3§5§1§5W§x§F§F§6§0§1§5N§x§F§F§9§0§1§5E§x§F§F§C§0§1§5R";
         };
     }
     private String titleGradient(String input) {
@@ -186,14 +204,135 @@ public final class AllianceCore extends JavaPlugin implements Listener {
         return raw.isBlank() ? "" : "§8[§r"+titleGradient(raw)+"§8] §r";
     }
     public String rankPrefix(Player p) {
-
-        int ix=rankIndex(playerRank(p.getUniqueId()));
-        return ix<0 ? "" : "§8[§r"+gradientRank(ix)+"§8] §r";
+        int ix = rankIndex(playerRank(p.getUniqueId()));
+        return ix < 0 ? "" : "§8[§r" + gradientRank(ix) + "§8] §r";
     }
-    public int rankTabOrder(Player p){int ix=rankIndex(playerRank(p.getUniqueId()));return ix<0?RANKS.length+1:RANKS.length-ix;}
-    private void applyRank(Player p){String prefix=playerTitle(p)+rankPrefix(p);p.setDisplayName(prefix+p.getName());}
-    private void openDonateShop(Player p){DonateHolder h=new DonateHolder();Inventory inv=Bukkit.createInventory(h,27,"§8✦ §6Донат-магазин §8✦");h.inventory=inv;for(int i=0;i<RANKS.length;i++){Material mat=switch(i){case 0->Material.COPPER_INGOT;case 1->Material.IRON_INGOT;case 2->Material.GOLD_INGOT;case 3->Material.DIAMOND;case 4->Material.AMETHYST_SHARD;default->Material.NETHER_STAR;};ItemStack it=new ItemStack(mat);ItemMeta m=it.getItemMeta();m.setDisplayName(RANK_COLORS[i]+"§l"+RANKS[i]);String current=playerRank(p.getUniqueId());int currentIx=rankIndex(current);List<String> lore=new ArrayList<>(List.of("§7Цена: §b"+RANK_PRICES[i]+" Криссталлов","§7Твой баланс: §b"+crystals(p.getUniqueId()),"§7Текущий ранг: §f"+(currentIx<0?"Без ранга":RANKS[currentIx]),"","§eНажми для покупки"));lore.add("§7Цветной префикс в TAB");lore.add("§7Повышенное место в списке игроков");if(i==5)lore.add("§7Особый статус Alliance");m.setLore(lore);it.setItemMeta(m);inv.setItem(new int[]{10,11,12,13,14,15}[i],it);}ItemStack balance=new ItemStack(Material.PRISMARINE_CRYSTALS);ItemMeta bm=balance.getItemMeta();bm.setDisplayName("§bКриссталлы: §f"+crystals(p.getUniqueId()));bm.setLore(List.of("§7Получить баланс: /crystals","§7Кейс: /crystalcase"));balance.setItemMeta(bm);inv.setItem(22,balance);p.openInventory(inv);}
-    private void buyRank(Player p,int index){String current=playerRank(p.getUniqueId());int old=rankIndex(current);if(index<=old){p.sendMessage("§cУ тебя уже этот ранг или выше.");return;}int price=RANK_PRICES[index];if(!takeCrystals(p,price)){p.sendMessage("§cНе хватает Криссталлов. Нужно: §b"+price);return;}getConfig().set("donate.ranks."+p.getUniqueId(),RANKS[index]);saveConfig();applyRank(p);if(tabManager!=null)tabManager.updateAll();p.sendMessage("§aТы приобрёл ранг "+RANK_COLORS[index]+RANKS[index]+"§a!");Bukkit.broadcastMessage("§8[§6ДОНАТ§8] §e"+p.getName()+" §fприобрёл ранг "+RANK_COLORS[index]+RANKS[index]+"§f!");}
+    public int rankTabOrder(Player p) {
+        int ix = rankIndex(playerRank(p.getUniqueId()));
+        return ix < 0 ? RANKS.length + 2 : RANKS.length + 1 - ix;
+    }
+
+    private void applyRank(Player p) {
+        String prefix = playerTitle(p) + rankPrefix(p);
+        p.setDisplayName(prefix + p.getName());
+        int ix = rankIndex(playerRank(p.getUniqueId()));
+        if (ix >= 3) {
+            p.setAllowFlight(true);
+        } else if (p.getGameMode() != org.bukkit.GameMode.CREATIVE
+                && p.getGameMode() != org.bukkit.GameMode.SPECTATOR) {
+            if (p.isFlying()) p.setFlying(false);
+            p.setAllowFlight(false);
+        }
+    }
+
+    private boolean hasDonorAccess(Player p, int minimumRank) {
+        return p.isOp() || rankIndex(playerRank(p.getUniqueId())) >= minimumRank;
+    }
+
+    private int maxHomes(Player p) {
+        int ix = rankIndex(playerRank(p.getUniqueId()));
+        int[] limits = {2, 3, 5, 7, 10, 15, 25};
+        return ix < 0 ? 1 : limits[Math.min(ix, limits.length - 1)];
+    }
+
+    private boolean validHomeName(String name) {
+        return name != null && name.length() <= 16 && name.matches("[A-Za-z0-9_-]+");
+    }
+
+    private String homePath(Player p, String name) {
+        return "homes." + p.getUniqueId() + "." + name;
+    }
+
+    private int homeCount(Player p) {
+        ConfigurationSection section = getConfig().getConfigurationSection("homes." + p.getUniqueId());
+        return section == null ? 0 : (int) section.getKeys(false).stream()
+                .filter(section::isConfigurationSection).count();
+    }
+
+    private void openDonateShop(Player p) {
+        DonateHolder holder = new DonateHolder();
+        Inventory inv = Bukkit.createInventory(holder, 27, "§8✦ §6Донат-магазин §8✦");
+        holder.inventory = inv;
+        int[] slots = {10, 11, 12, 13, 14, 15};
+
+        for (int i = 0; i < RANKS.length; i++) {
+            Material material = switch (i) {
+                case 0 -> Material.COPPER_INGOT;
+                case 1 -> Material.IRON_INGOT;
+                case 2 -> Material.GOLD_INGOT;
+                case 3 -> Material.DIAMOND;
+                case 4 -> Material.AMETHYST_SHARD;
+                default -> Material.NETHER_STAR;
+            };
+            ItemStack item = new ItemStack(material);
+            ItemMeta meta = item.getItemMeta();
+            meta.setDisplayName(RANK_COLORS[i] + "§l" + RANKS[i]);
+
+            int currentIndex = rankIndex(playerRank(p.getUniqueId()));
+            int safeCurrentIndex = Math.min(currentIndex, RANK_PRICES.length - 1);
+            int upgradeCost = RANK_PRICES[i] - (currentIndex < 0 ? 0 : RANK_PRICES[safeCurrentIndex]);
+            List<String> lore = new ArrayList<>(List.of(
+                    "§7Цена улучшения: §b" + Math.max(0, upgradeCost) + " Кристаллов",
+                    "§7Полная цена: §b" + RANK_PRICES[i] + " Кристаллов",
+                    "§7Твой баланс: §b" + crystals(p.getUniqueId()),
+                    "§7Текущий ранг: §f" + (currentIndex < 0 ? "Без ранга" : playerRank(p.getUniqueId())),
+                    ""
+            ));
+            switch (i) {
+                case 0 -> lore.add("§a/feed §7и 2 дома");
+                case 1 -> lore.add("§a/feed, /heal §7и 3 дома");
+                case 2 -> lore.add("§a/feed, /heal, /ec §7и 5 домов");
+                case 3 -> lore.add("§aВсе предыдущие, /fly §7и 7 домов");
+                case 4 -> lore.add("§aВсе предыдущие, /repair §7и 10 домов");
+                case 5 -> lore.add("§aВсе возможности и 15 домов");
+            }
+            lore.add("");
+            lore.add(i <= currentIndex ? "§cУ тебя уже есть этот ранг или выше." : "§eНажми для покупки / улучшения");
+            lore.add("§7Цветной префикс и позиция в TAB");
+            meta.setLore(lore);
+            item.setItemMeta(meta);
+            inv.setItem(slots[i], item);
+        }
+
+        ItemStack balance = new ItemStack(Material.PRISMARINE_CRYSTALS);
+        ItemMeta balanceMeta = balance.getItemMeta();
+        balanceMeta.setDisplayName("§bКристаллы: §f" + crystals(p.getUniqueId()));
+        balanceMeta.setLore(List.of("§7Баланс: /crystals", "§7Кейс: /crystalcase"));
+        balance.setItemMeta(balanceMeta);
+        inv.setItem(22, balance);
+
+        if (OWNER_UUID.equals(p.getUniqueId())) {
+            ItemStack owner = new ItemStack(Material.BEACON);
+            ItemMeta ownerMeta = owner.getItemMeta();
+            ownerMeta.setDisplayName("§c§lOWNER");
+            ownerMeta.setLore(List.of("§7Твой персональный ранг владельца", "§7Не продаётся и не передаётся"));
+            owner.setItemMeta(ownerMeta);
+            inv.setItem(4, owner);
+        }
+        p.openInventory(inv);
+    }
+
+    private void buyRank(Player p, int index) {
+        if (index < 0 || index >= RANKS.length) return;
+        String current = playerRank(p.getUniqueId());
+        int old = rankIndex(current);
+        if (index <= old) {
+            p.sendMessage("§cУ тебя уже этот ранг или выше.");
+            return;
+        }
+        int price = RANK_PRICES[index] - (old < 0 ? 0 : RANK_PRICES[old]);
+        if (!takeCrystals(p, price)) {
+            p.sendMessage("§cНе хватает Кристаллов. Нужно доплатить: §b" + price);
+            return;
+        }
+        getConfig().set("donate.ranks." + p.getUniqueId(), RANKS[index]);
+        saveConfig();
+        applyRank(p);
+        if (tabManager != null) tabManager.updateAll();
+        p.sendMessage("§aТы приобрёл ранг " + gradientRank(index) + "§a!");
+        Bukkit.broadcastMessage("§8[§6ДОНАТ§8] §e" + p.getName() + " §fприобрёл ранг " + gradientRank(index) + "§f!");
+    }
+
     private static final class DonateHolder implements InventoryHolder{Inventory inventory;public Inventory getInventory(){return inventory;}}
     private static final class TitleHolder implements InventoryHolder { Inventory inventory; public Inventory getInventory(){return inventory;} }
     private void openTitleMenu(Player p) {
@@ -418,8 +557,12 @@ public final class AllianceCore extends JavaPlugin implements Listener {
                 }
 
                 int ix = rankIndex(args[2]);
-                if(ix < 0) {
-                    sender.sendMessage("§cНеизвестный ранг. Доступно: Bronze, Silver, Gold, Diamond, Mystic, Alliance.");
+                if(ix < 0 || ix >= RANKS.length) {
+                    sender.sendMessage("§cНеизвестный ранг. OWNER — только персональный ранг владельца.");
+                    return true;
+                }
+                if (OWNER_UUID.equals(target.getUniqueId())) {
+                    sender.sendMessage("§cПерсональный ранг OWNER нельзя заменить.");
                     return true;
                 }
 
@@ -450,6 +593,10 @@ public final class AllianceCore extends JavaPlugin implements Listener {
                     return true;
                 }
 
+                if (OWNER_UUID.equals(target.getUniqueId())) {
+                    sender.sendMessage("§cПерсональный ранг OWNER нельзя снять.");
+                    return true;
+                }
                 getConfig().set("donate.ranks." + target.getUniqueId(), null);
                 saveConfig();
                 applyRank(target);
@@ -463,14 +610,112 @@ public final class AllianceCore extends JavaPlugin implements Listener {
             sender.sendMessage("§e/donate — магазин | /donate info [игрок] | /donate set <игрок> <ранг> | /donate remove <игрок>");
             return true;
         }
+
+        if (name.equals("feed") || name.equals("heal") || name.equals("ec") || name.equals("fly") || name.equals("repair")) {
+            if (!(sender instanceof Player p)) {
+                sender.sendMessage("Команда доступна только игроку.");
+                return true;
+            }
+            int requiredRank = switch (name) {
+                case "feed" -> 0;
+                case "heal" -> 1;
+                case "ec" -> 2;
+                case "fly" -> 3;
+                case "repair" -> 4;
+                default -> 99;
+            };
+            if (!hasDonorAccess(p, requiredRank)) {
+                p.sendMessage("§cЭта возможность доступна с ранга §e" + RANKS[requiredRank] + "§c. Магазин: §f/donate");
+                return true;
+            }
+            switch (name) {
+                case "feed" -> {
+                    p.setFoodLevel(20);
+                    p.setSaturation(20.0f);
+                    p.sendMessage("§aТы восстановил сытость.");
+                }
+                case "heal" -> {
+                    var maxHealth = p.getAttribute(Attribute.MAX_HEALTH);
+                    p.setHealth(maxHealth == null ? 20.0 : maxHealth.getValue());
+                    p.setFireTicks(0);
+                    p.sendMessage("§aЗдоровье восстановлено.");
+                }
+                case "ec" -> p.openInventory(p.getEnderChest());
+                case "fly" -> {
+                    if (p.getGameMode() == org.bukkit.GameMode.CREATIVE
+                            || p.getGameMode() == org.bukkit.GameMode.SPECTATOR) {
+                        p.sendMessage("§eВ этом режиме полёт уже доступен.");
+                        return true;
+                    }
+                    p.setAllowFlight(true);
+                    boolean enable = !p.isFlying();
+                    p.setFlying(enable);
+                    p.sendMessage(enable ? "§aПолёт включён." : "§eПолёт выключен.");
+                }
+                case "repair" -> {
+                    ItemStack held = p.getInventory().getItemInMainHand();
+                    if (held.getType() == Material.AIR) {
+                        p.sendMessage("§cВозьми предмет в основную руку.");
+                        return true;
+                    }
+                    ItemMeta meta = held.getItemMeta();
+                    if (!(meta instanceof Damageable damageable) || damageable.getDamage() <= 0) {
+                        p.sendMessage("§eПредмет уже починен или не имеет прочности.");
+                        return true;
+                    }
+                    damageable.setDamage(0);
+                    held.setItemMeta(meta);
+                    p.sendMessage("§aПредмет в основной руке починен.");
+                }
+            }
+            return true;
+        }
         if(name.equals("dynamitg")){if(!(sender instanceof Player p)){sender.sendMessage("Эту команду может выполнить только игрок.");return true;}ItemStack item=new ItemStack(Material.TNT,1);ItemMeta meta=item.getItemMeta();meta.setDisplayName("§c§lДинамит Г");meta.setLore(List.of("§7Особый динамит AllianceCore","§eПоставь, чтобы активировать"));meta.getPersistentDataContainer().set(new NamespacedKey(this,"dynamit_g"),PersistentDataType.BYTE,(byte)1);item.setItemMeta(meta);Map<Integer,ItemStack> leftovers=p.getInventory().addItem(item);leftovers.values().forEach(stack->p.getWorld().dropItemNaturally(p.getLocation(),stack));p.sendMessage("§aТы получил §c§lДинамит Г§a!");return true;}
         if(name.equals("setspawn")){if(!(sender instanceof Player p)){sender.sendMessage("Только игрок.");return true;}if(!p.hasPermission("alliancecore.setspawn")){p.sendMessage("§cНедостаточно прав.");return true;}saveLocation("spawn",p.getLocation());p.sendMessage("§aСпавн сервера установлен!");return true;}
         if(name.equals("spawn")){if(!(sender instanceof Player p)){sender.sendMessage("Только игрок.");return true;}Location loc=loadLocation("spawn");if(loc==null){p.sendMessage("§cСпавн не установлен.");return true;}p.teleport(loc);p.sendMessage("§aТы телепортирован на спавн.");return true;}
         if(!(sender instanceof Player p)){sender.sendMessage("Эту команду может выполнить только игрок.");return true;}
         switch(name){
-            case "sethome"->{saveLocation("homes."+p.getUniqueId()+".home",p.getLocation());p.sendMessage("§aТвой дом сохранён!");}
-            case "home"->{Location loc=loadLocation("homes."+p.getUniqueId()+".home");if(loc==null){p.sendMessage("§cДом не установлен. Используй /sethome.");return true;}p.teleport(loc);p.sendMessage("§aТы телепортирован домой.");}
-            case "delhome"->{String path="homes."+p.getUniqueId()+".home";if(!getConfig().contains(path)){p.sendMessage("§cУ тебя нет установленного дома.");return true;}getConfig().set(path,null);saveConfig();p.sendMessage("§eТвой дом удалён.");}
+            case "sethome" -> {
+                if (args.length > 1) { p.sendMessage("§eИспользование: /sethome [название]"); return true; }
+                String homeName = args.length == 0 ? "home" : args[0].toLowerCase(Locale.ROOT);
+                if (!validHomeName(homeName)) { p.sendMessage("§cНазвание: до 16 символов, A-Z, 0-9, _ и -."); return true; }
+                String path = homePath(p, homeName);
+                if (!getConfig().isConfigurationSection(path) && homeCount(p) >= maxHomes(p)) {
+                    p.sendMessage("§cЛимит домов твоего ранга: §e" + maxHomes(p) + "§c. Улучши ранг через /donate.");
+                    return true;
+                }
+                saveLocation(path, p.getLocation());
+                p.sendMessage("§aДом §f" + homeName + " §aсохранён. §7(" + homeCount(p) + "/" + maxHomes(p) + ")");
+            }
+            case "home" -> {
+                if (args.length > 1) { p.sendMessage("§eИспользование: /home [название]"); return true; }
+                ConfigurationSection homes = getConfig().getConfigurationSection("homes." + p.getUniqueId());
+                String homeName;
+                if (args.length == 1) homeName = args[0].toLowerCase(Locale.ROOT);
+                else if (getConfig().isConfigurationSection(homePath(p, "home"))) homeName = "home";
+                else if (homes != null && homeCount(p) == 1) homeName = homes.getKeys(false).stream()
+                        .filter(homes::isConfigurationSection).findFirst().orElse("");
+                else {
+                    p.sendMessage("§eТвои дома: §f" + (homes == null ? "нет" : String.join(", ", homes.getKeys(false))));
+                    p.sendMessage("§7Используй /home <название>.");
+                    return true;
+                }
+                if (!validHomeName(homeName)) { p.sendMessage("§cНекорректное название дома."); return true; }
+                Location loc = loadLocation(homePath(p, homeName));
+                if (loc == null) { p.sendMessage("§cДом §f" + homeName + " §cне найден."); return true; }
+                p.teleport(loc);
+                p.sendMessage("§aТы телепортирован домой §f" + homeName + "§a.");
+            }
+            case "delhome" -> {
+                if (args.length > 1) { p.sendMessage("§eИспользование: /delhome [название]"); return true; }
+                String homeName = args.length == 0 ? "home" : args[0].toLowerCase(Locale.ROOT);
+                if (!validHomeName(homeName)) { p.sendMessage("§cНекорректное название дома."); return true; }
+                String path = homePath(p, homeName);
+                if (!getConfig().isConfigurationSection(path)) { p.sendMessage("§cДом §f" + homeName + " §cне найден."); return true; }
+                getConfig().set(path, null);
+                saveConfig();
+                p.sendMessage("§eДом §f" + homeName + " §eудалён.");
+            }
             case "tpa"->{if(args.length!=1){p.sendMessage("§eИспользование: /tpa <игрок>");return true;}Player target=Bukkit.getPlayerExact(args[0]);if(target==null||target.equals(p)){p.sendMessage("§cИгрок не найден или запрос самому себе.");return true;}teleportRequests.put(target.getUniqueId(),p.getUniqueId());p.sendMessage("§aЗапрос отправлен.");target.sendMessage("§e"+p.getName()+" хочет телепортироваться к тебе. §a/tpaccept §7или §c/tpdeny");Bukkit.getScheduler().runTaskLater(this,()->{if(Objects.equals(teleportRequests.get(target.getUniqueId()),p.getUniqueId())){teleportRequests.remove(target.getUniqueId());if(p.isOnline())p.sendMessage("§cЗапрос истёк.");}},1200L);}
             case "tpaccept"->{UUID id=teleportRequests.remove(p.getUniqueId());Player requester=id==null?null:Bukkit.getPlayer(id);if(requester==null){p.sendMessage("§cНет активных запросов.");return true;}requester.teleport(p.getLocation());requester.sendMessage("§aЗапрос принят!");p.sendMessage("§aТелепортация выполнена.");}
             case "tpdeny"->{UUID id=teleportRequests.remove(p.getUniqueId());Player requester=id==null?null:Bukkit.getPlayer(id);if(requester==null){p.sendMessage("§cНет активных запросов.");return true;}requester.sendMessage("§cЗапрос отклонён.");p.sendMessage("§eЗапрос отклонён.");}
