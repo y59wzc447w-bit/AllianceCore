@@ -116,7 +116,7 @@ public final class TrapkiPlugin extends JavaPlugin implements Listener, CommandE
         consumeOne(shooter);
         String activationMessage = getConfig().getString(
                 "messages.self-activated",
-                "&aТрапка активирована вокруг тебя!"
+                "&aДомик-ловушка появился вокруг тебя!"
         );
         shooter.sendMessage(ChatColor.translateAlternateColorCodes('&', activationMessage));
     }
@@ -127,7 +127,7 @@ public final class TrapkiPlugin extends JavaPlugin implements Listener, CommandE
         int centerX = targetLocation.getBlockX();
         int centerY = targetLocation.getBlockY();
         int centerZ = targetLocation.getBlockZ();
-        int radius = Math.max(1, Math.min(4, getConfig().getInt("size-radius", 2)));
+        int radius = Math.max(2, Math.min(4, getConfig().getInt("size-radius", 2)));
         int bottomY = centerY - 1;
         int topY = centerY + 3;
 
@@ -140,29 +140,55 @@ public final class TrapkiPlugin extends JavaPlugin implements Listener, CommandE
             if (candidate.overlaps(active)) return false;
         }
 
-        Material cageMaterial = Material.matchMaterial(getConfig().getString("cage-material", "OBSIDIAN"));
-        if (cageMaterial == null || !cageMaterial.isBlock() || !cageMaterial.isSolid()) {
-            cageMaterial = Material.OBSIDIAN;
-        }
+        Material floorMaterial = configuredBlock("floor-material", "SMOOTH_SANDSTONE");
+        Material wallMaterial = configuredBlock("wall-material", "TERRACOTTA");
+        Material pillarMaterial = configuredBlock("pillar-material", "BIRCH_PLANKS");
+        Material trimMaterial = configuredBlock("trim-material", "SMOOTH_SANDSTONE");
+        Material roofMaterial = configuredBlock("roof-material", "RED_TERRACOTTA");
+        Material roofCenterMaterial = configuredBlock("roof-center-material", "BIRCH_PLANKS");
 
         boolean replaceExisting = getConfig().getBoolean("replace-existing-blocks", true);
         boolean clearInterior = getConfig().getBoolean("clear-interior", true);
         boolean escapeHoles = getConfig().getBoolean("escape-holes", true);
         Set<Material> protectedMaterials = getProtectedMaterials();
-        List<BlockChange> cageBlocks = new ArrayList<>();
+        List<BlockChange> houseBlocks = new ArrayList<>();
 
-        // Build a hollow cage, clear obstructing terrain inside it, and leave
-        // a 1x2 exit opening in the center of each of the four side walls.
+        // Construct a small house around the player:
+        // sandstone foundation, terracotta walls, birch corner posts and a
+        // red terracotta roof with a birch-plank center.
         for (int x = candidate.minX; x <= candidate.maxX; x++) {
             for (int y = candidate.minY; y <= candidate.maxY; y++) {
                 for (int z = candidate.minZ; z <= candidate.maxZ; z++) {
-                    boolean boundary = x == candidate.minX || x == candidate.maxX
-                            || z == candidate.minZ || z == candidate.maxZ
-                            || y == candidate.minY || y == candidate.maxY;
+                    boolean sideWall = x == candidate.minX || x == candidate.maxX
+                            || z == candidate.minZ || z == candidate.maxZ;
+                    boolean corner = (x == candidate.minX || x == candidate.maxX)
+                            && (z == candidate.minZ || z == candidate.maxZ);
 
-                    if (boundary && escapeHoles && isExitOpening(candidate, x, y, z)) {
-                        continue;
+                    Material replacement = null;
+
+                    if (y == candidate.minY) {
+                        replacement = floorMaterial;
+                    } else if (y == candidate.maxY) {
+                        replacement = (x == candidate.minX || x == candidate.maxX
+                                || z == candidate.minZ || z == candidate.maxZ)
+                                ? roofMaterial : roofCenterMaterial;
+                    } else if (sideWall) {
+                        if (escapeHoles && isExitOpening(candidate, x, y, z)) {
+                            continue;
+                        }
+
+                        if (corner) {
+                            replacement = pillarMaterial;
+                        } else if (y == candidate.minY + 1 || y == candidate.maxY - 1) {
+                            replacement = trimMaterial;
+                        } else {
+                            replacement = wallMaterial;
+                        }
+                    } else if (clearInterior) {
+                        replacement = Material.AIR;
                     }
+
+                    if (replacement == null) continue;
 
                     Block block = world.getBlockAt(x, y, z);
                     BlockState oldState = block.getState();
@@ -172,34 +198,29 @@ public final class TrapkiPlugin extends JavaPlugin implements Listener, CommandE
                         continue;
                     }
 
-                    if (boundary) {
-                        if (!replaceExisting && !block.getType().isAir() && !block.isPassable()) {
-                            continue;
-                        }
-                        if (block.getType() != cageMaterial) {
-                            cageBlocks.add(new BlockChange(block, cageMaterial));
-                        }
-                    } else if (clearInterior && !block.getType().isAir()) {
-                        // Remove terrain/leaves inside the cage so the player
-                        // has a clear 2-block-high space instead of getting stuck.
-                        cageBlocks.add(new BlockChange(block, Material.AIR));
+                    if (!replaceExisting && !block.getType().isAir() && !block.isPassable()) {
+                        continue;
+                    }
+
+                    if (block.getType() != replacement) {
+                        houseBlocks.add(new BlockChange(block, replacement));
                     }
                 }
             }
         }
 
-        if (cageBlocks.isEmpty()) return false;
+        if (houseBlocks.isEmpty()) return false;
 
         Trap trap = candidate;
         try {
-            for (BlockChange change : cageBlocks) {
+            for (BlockChange change : houseBlocks) {
                 BlockState oldState = change.block.getState();
                 trap.savedBlocks.add(new SavedBlock(oldState, change.replacement));
                 change.block.setType(change.replacement, false);
             }
         } catch (RuntimeException exception) {
             restoreTrap(trap);
-            getLogger().warning("Could not finish placing a trap: " + exception.getMessage());
+            getLogger().warning("Could not finish placing a trap house: " + exception.getMessage());
             return false;
         }
 
@@ -207,6 +228,14 @@ public final class TrapkiPlugin extends JavaPlugin implements Listener, CommandE
         long durationSeconds = Math.max(1, Math.min(120, getConfig().getLong("duration-seconds", 20)));
         Bukkit.getScheduler().runTaskLater(this, () -> restoreTrap(trap), durationSeconds * 20L);
         return true;
+    }
+
+    private Material configuredBlock(String path, String fallback) {
+        Material material = Material.matchMaterial(getConfig().getString(path, fallback));
+        if (material == null || !material.isBlock() || !material.isSolid()) {
+            material = Material.matchMaterial(fallback);
+        }
+        return material == null ? Material.STONE : material;
     }
 
     private boolean isExitOpening(Trap trap, int x, int y, int z) {
@@ -269,7 +298,7 @@ public final class TrapkiPlugin extends JavaPlugin implements Listener, CommandE
                 .decoration(TextDecoration.BOLD, true));
         meta.lore(List.of(
                 Component.text("ПКМ для активации вокруг себя", NamedTextColor.GRAY).decoration(TextDecoration.ITALIC, false),
-                Component.text("Создаёт временную обсидиановую клетку вокруг тебя", NamedTextColor.DARK_GRAY)
+                Component.text("Создаёт временный домик-ловушку", NamedTextColor.DARK_GRAY)
                         .decoration(TextDecoration.ITALIC, false)
         ));
         meta.getPersistentDataContainer().set(trapItemKey, PersistentDataType.BYTE, (byte) 1);
