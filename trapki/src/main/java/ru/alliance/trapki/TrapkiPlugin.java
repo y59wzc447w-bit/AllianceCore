@@ -15,7 +15,6 @@ import org.bukkit.command.Command;
 import org.bukkit.command.CommandExecutor;
 import org.bukkit.command.CommandSender;
 import org.bukkit.command.TabCompleter;
-import org.bukkit.entity.Entity;
 import org.bukkit.entity.Player;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.EventPriority;
@@ -27,8 +26,6 @@ import org.bukkit.inventory.ItemStack;
 import org.bukkit.inventory.meta.ItemMeta;
 import org.bukkit.persistence.PersistentDataType;
 import org.bukkit.plugin.java.JavaPlugin;
-import org.bukkit.util.RayTraceResult;
-import org.bukkit.util.Vector;
 
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -96,11 +93,8 @@ public final class TrapkiPlugin extends JavaPlugin implements Listener, CommandE
             return;
         }
 
-        Player target = findTarget(shooter);
-        if (target == null) {
-            send(shooter, "messages.no-target");
-            return;
-        }
+        // The trap is centered on the player who activates the item.
+        Player target = shooter;
 
         if (target.getGameMode().name().equals("SPECTATOR")) {
             send(shooter, "messages.invalid-target");
@@ -120,27 +114,11 @@ public final class TrapkiPlugin extends JavaPlugin implements Listener, CommandE
 
         cooldowns.put(shooter.getUniqueId(), now + cooldownMillis);
         consumeOne(shooter);
-        send(shooter, "messages.trap-created", "{player}", target.getName());
-        send(target, "messages.trapped", "{player}", shooter.getName());
-    }
-
-    private Player findTarget(Player shooter) {
-        double range = Math.max(1.0, getConfig().getDouble("target-range", 8.0));
-        double raySize = Math.max(0.1, getConfig().getDouble("target-ray-size", 0.8));
-        Location eye = shooter.getEyeLocation();
-        Vector direction = eye.getDirection().normalize();
-
-        RayTraceResult result = shooter.getWorld().rayTraceEntities(
-                eye,
-                direction,
-                range,
-                raySize,
-                entity -> entity instanceof Player && !entity.getUniqueId().equals(shooter.getUniqueId())
+        String activationMessage = getConfig().getString(
+                "messages.self-activated",
+                "&aТрапка активирована вокруг тебя!"
         );
-
-        if (result == null) return null;
-        Entity hit = result.getHitEntity();
-        return hit instanceof Player player ? player : null;
+        shooter.sendMessage(ChatColor.translateAlternateColorCodes('&', activationMessage));
     }
 
     private boolean createTrap(Player target) {
@@ -257,8 +235,8 @@ public final class TrapkiPlugin extends JavaPlugin implements Listener, CommandE
                 .decoration(TextDecoration.ITALIC, false)
                 .decoration(TextDecoration.BOLD, true));
         meta.lore(List.of(
-                Component.text("ПКМ по игроку", NamedTextColor.GRAY).decoration(TextDecoration.ITALIC, false),
-                Component.text("Заключает цель в обсидиановую клетку", NamedTextColor.DARK_GRAY)
+                Component.text("ПКМ для активации вокруг себя", NamedTextColor.GRAY).decoration(TextDecoration.ITALIC, false),
+                Component.text("Создаёт временную обсидиановую клетку вокруг тебя", NamedTextColor.DARK_GRAY)
                         .decoration(TextDecoration.ITALIC, false)
         ));
         meta.getPersistentDataContainer().set(trapItemKey, PersistentDataType.BYTE, (byte) 1);
