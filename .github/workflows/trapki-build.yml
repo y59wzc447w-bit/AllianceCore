@@ -5,6 +5,7 @@ on:
     branches: [main]
     paths:
       - 'trapki/**'
+      - 'trapki.schem'
       - 'settings.gradle'
       - '.github/workflows/trapki-build.yml'
   workflow_dispatch:
