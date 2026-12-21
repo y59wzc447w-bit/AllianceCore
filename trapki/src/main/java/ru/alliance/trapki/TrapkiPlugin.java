@@ -85,7 +85,7 @@ public final class TrapkiPlugin extends JavaPlugin implements Listener, CommandE
         }
 
         long now = System.currentTimeMillis();
-        long cooldownMillis = Math.max(0, getConfig().getLong("cooldown-seconds", 3)) * 1000L;
+        long cooldownMillis = Math.max(0, getConfig().getLong("cooldown-seconds", 30)) * 1000L;
         long readyAt = cooldowns.getOrDefault(shooter.getUniqueId(), 0L);
         if (now < readyAt) {
             long left = Math.max(1, (readyAt - now + 999) / 1000);
@@ -184,7 +184,7 @@ public final class TrapkiPlugin extends JavaPlugin implements Listener, CommandE
         }
 
         activeTraps.add(trap);
-        long durationSeconds = Math.max(1, Math.min(120, getConfig().getLong("duration-seconds", 5)));
+        long durationSeconds = Math.max(1, Math.min(120, getConfig().getLong("duration-seconds", 10)));
         Bukkit.getScheduler().runTaskLater(this, () -> restoreTrap(trap), durationSeconds * 20L);
         return true;
     }
