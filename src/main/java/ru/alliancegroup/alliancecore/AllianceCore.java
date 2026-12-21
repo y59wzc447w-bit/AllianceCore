@@ -115,8 +115,36 @@ public final class AllianceCore extends JavaPlugin implements Listener {
 
     private long crystals(UUID id) { return getConfig().getLong("crystals.balances." + id, 0); }
     private void setCrystals(UUID id, long value) { getConfig().set("crystals.balances." + id, Math.max(0, value)); saveConfig(); }
-    private boolean takeCrystals(Player p, long amount) { long b=crystals(p.getUniqueId()); if(amount<1||b<amount)return false; setCrystals(p.getUniqueId(),b-amount); return true; }
+    private long purchasedCrystals(UUID id) { return getConfig().getLong("crystals.purchased-balances." + id, 0L); }
+    private long shopCrystals(UUID id) {
+        long earned = crystals(id);
+        long purchased = purchasedCrystals(id);
+        return purchased > Long.MAX_VALUE - earned ? Long.MAX_VALUE : earned + purchased;
+    }
+    private boolean takeShopCrystals(Player player, long amount) {
+        if (amount < 1 || shopCrystals(player.getUniqueId()) < amount) return false;
+        UUID id = player.getUniqueId();
+        long purchased = purchasedCrystals(id);
+        long fromPurchased = Math.min(purchased, amount);
+        getConfig().set("crystals.purchased-balances." + id, purchased - fromPurchased);
+        long remaining = amount - fromPurchased;
+        if (remaining > 0) getConfig().set("crystals.balances." + id, crystals(id) - remaining);
+        saveConfig();
+        return true;
+    }
     private void addCrystals(UUID id, long amount) { if(amount>0)setCrystals(id,Math.min(Long.MAX_VALUE-amount,crystals(id))+amount); }
+    private boolean grantPurchasedCrystals(UUID id, long amount, String transaction) {
+        if (amount <= 0 || transaction == null || !transaction.matches("[A-Za-z0-9_-]{1,128}")) return false;
+        List<String> completed = new ArrayList<>(getConfig().getStringList("crystals.store-transactions"));
+        if (completed.contains(transaction)) return false;
+        long balance = purchasedCrystals(id);
+        if (amount > Long.MAX_VALUE - balance) return false;
+        completed.add(transaction);
+        getConfig().set("crystals.store-transactions", completed);
+        getConfig().set("crystals.purchased-balances." + id, balance + amount);
+        saveConfig();
+        return true;
+    }
     private void openCrystalCase(Player p) {
         CaseHolder holder=new CaseHolder(); Inventory inv=Bukkit.createInventory(holder,27,"§8✦ §dКрисстал-кейс §8✦"); holder.inventory=inv;
         ItemStack info=new ItemStack(Material.END_CRYSTAL); ItemMeta im=info.getItemMeta(); im.setDisplayName("§d§lКрисстал-кейс"); im.setLore(List.of("§7Цена открытия: §b"+CASE_PRICE+" Криссталлов","§7Твой баланс: §b"+crystals(p.getUniqueId()),"","§eНажми, чтобы открыть кейс!")); info.setItemMeta(im); inv.setItem(13,info);
@@ -458,7 +486,7 @@ public final class AllianceCore extends JavaPlugin implements Listener {
             List<String> lore = new ArrayList<>(List.of(
                     "§7Цена улучшения: §b" + Math.max(0, upgradeCost) + " Кристаллов",
                     "§7Полная цена: §b" + RANK_PRICES[i] + " Кристаллов",
-                    "§7Твой баланс: §b" + crystals(p.getUniqueId()),
+                    "§7Твой баланс: §b" + shopCrystals(p.getUniqueId()),
                     "§7Текущий ранг: §f" + (currentIndex < 0 ? "Без ранга" : playerRank(p.getUniqueId())),
                     ""
             ));
@@ -480,7 +508,7 @@ public final class AllianceCore extends JavaPlugin implements Listener {
 
         ItemStack balance = new ItemStack(Material.PRISMARINE_CRYSTALS);
         ItemMeta balanceMeta = balance.getItemMeta();
-        balanceMeta.setDisplayName("§bКристаллы: §f" + crystals(p.getUniqueId()));
+        balanceMeta.setDisplayName("§bКристаллы для рангов: §f" + shopCrystals(p.getUniqueId()));
         balanceMeta.setLore(List.of("§7Баланс: /crystals", "§7Кейс: /crystalcase"));
         balance.setItemMeta(balanceMeta);
         inv.setItem(22, balance);
@@ -505,7 +533,7 @@ public final class AllianceCore extends JavaPlugin implements Listener {
             return;
         }
         int price = RANK_PRICES[index] - (old < 0 ? 0 : RANK_PRICES[old]);
-        if (!takeCrystals(p, price)) {
+        if (!takeShopCrystals(p, price)) {
             p.sendMessage("§cНе хватает Кристаллов. Нужно доплатить: §b" + price);
             return;
         }
@@ -689,11 +717,40 @@ public final class AllianceCore extends JavaPlugin implements Listener {
             sender.sendMessage("§e/title set <игрок> <титул> | /title clear <игрок>"); return true;
         }
         if(name.equals("crystals")){
-            if(args.length==0){if(sender instanceof Player p)p.sendMessage("§d✦ Твой баланс: §b"+crystals(p.getUniqueId())+" Криссталлов");else sender.sendMessage("Команда только для игрока.");return true;}
-            if(args[0].equalsIgnoreCase("top")){sender.sendMessage("§d§lТоп Криссталлов:");Bukkit.getOnlinePlayers().stream().sorted(Comparator.comparingLong((Player x)->crystals(x.getUniqueId())).reversed()).limit(10).forEach(x->sender.sendMessage("§e"+x.getName()+" §7— §b"+crystals(x.getUniqueId())));return true;}
-            if(args[0].equalsIgnoreCase("pay")&&sender instanceof Player p&&args.length==3){Player t=Bukkit.getPlayerExact(args[1]);long n;try{n=Long.parseLong(args[2]);}catch(Exception ex){p.sendMessage("§cУкажи целое число.");return true;}if(t==null||t.equals(p)||n<=0||!takeCrystals(p,n)){p.sendMessage("§cИгрок недоступен, сумма неверна или недостаточно Криссталлов.");return true;}addCrystals(t.getUniqueId(),n);p.sendMessage("§aПереведено §b"+n+" Криссталлов");t.sendMessage("§aПолучено §b"+n+" Криссталлов §aот §f"+p.getName());return true;}
-            if(args[0].equalsIgnoreCase("give")&&sender.hasPermission("alliancecore.crystals.admin")&&args.length==3){Player t=Bukkit.getPlayerExact(args[1]);long n;try{n=Long.parseLong(args[2]);}catch(Exception ex){sender.sendMessage("Неверная сумма.");return true;}if(t==null||n<=0){sender.sendMessage("Игрок онлайн и сумма > 0 обязательны.");return true;}addCrystals(t.getUniqueId(),n);sender.sendMessage("Выдано.");t.sendMessage("§d✦ Администратор начислил тебе §b"+n+" Криссталлов!");return true;}
-            sender.sendMessage("§e/crystals [top|pay игрок сумма|give игрок сумма]");return true;
+            if(args.length==0){
+                if(sender instanceof Player p){
+                    sender.sendMessage("§d✦ Игровые кристаллы: §b"+crystals(p.getUniqueId()));
+                    sender.sendMessage("§a✦ Купленные кристаллы: §b"+purchasedCrystals(p.getUniqueId()));
+                    sender.sendMessage("§7Доступно для /donate: §f"+shopCrystals(p.getUniqueId()));
+                } else sender.sendMessage("Команда только для игрока.");
+                return true;
+            }
+            if(args[0].equalsIgnoreCase("top")){sender.sendMessage("§d§lТоп Кристаллов:");Bukkit.getOnlinePlayers().stream().sorted(Comparator.comparingLong((Player x)->shopCrystals(x.getUniqueId())).reversed()).limit(10).forEach(x->sender.sendMessage("§e"+x.getName()+" §7— §b"+shopCrystals(x.getUniqueId())));return true;}
+            if(args[0].equalsIgnoreCase("pay")&&sender instanceof Player p&&args.length==3){Player t=Bukkit.getPlayerExact(args[1]);long n;try{n=Long.parseLong(args[2]);}catch(Exception ex){p.sendMessage("§cУкажи целое число.");return true;}if(t==null||t.equals(p)||n<=0||!takeCrystals(p,n)){p.sendMessage("§cПеревод доступен только из игровых кристаллов. Игрок недоступен или недостаточно средств.");return true;}addCrystals(t.getUniqueId(),n);p.sendMessage("§aПереведено §b"+n+" Кристаллов");t.sendMessage("§aПолучено §b"+n+" Кристаллов §aот §f"+p.getName());return true;}
+            if(args[0].equalsIgnoreCase("give")&&sender.hasPermission("alliancecore.crystals.admin")&&args.length==3){Player t=Bukkit.getPlayerExact(args[1]);long n;try{n=Long.parseLong(args[2]);}catch(Exception ex){sender.sendMessage("Неверная сумма.");return true;}if(t==null||n<=0){sender.sendMessage("Игрок онлайн и сумма > 0 обязательны.");return true;}addCrystals(t.getUniqueId(),n);sender.sendMessage("Выдано.");t.sendMessage("§d✦ Администратор начислил тебе §b"+n+" Кристаллов!");return true;}
+            if(args[0].equalsIgnoreCase("store-give")&&!(sender instanceof Player)&&args.length==4){
+                String username=args[1];
+                long amount;
+                try { amount=Long.parseLong(args[2]); } catch (NumberFormatException ex) { sender.sendMessage("[AllianceCore] Invalid Tebex crystal amount."); return true; }
+                String transaction=args[3];
+                if(username.length()<3||username.length()>16||!username.matches("[A-Za-z0-9_]+")||amount<=0||amount>1000000000L||!transaction.matches("[A-Za-z0-9_-]{1,128}")){
+                    sender.sendMessage("[AllianceCore] Invalid Tebex crystal grant arguments.");
+                    return true;
+                }
+                OfflinePlayer target=Bukkit.getOfflinePlayer(username);
+                UUID targetId=target.getUniqueId();
+                if(!grantPurchasedCrystals(targetId,amount,transaction)){
+                    sender.sendMessage("[AllianceCore] Tebex transaction was already processed or grant data was invalid: "+transaction);
+                    return true;
+                }
+                sender.sendMessage("[AllianceCore] Credited "+amount+" purchased crystals to "+username+" (transaction "+transaction+").");
+                Player online=Bukkit.getPlayer(targetId);
+                if(online!=null) online.sendMessage("§d✦ Покупка подтверждена! Начислено §b"+amount+" §dкупленных кристаллов.");
+                return true;
+            }
+            sender.sendMessage("§e/crystals [top|pay игрок сумма|give игрок сумма]");
+            sender.sendMessage("§7Tebex console delivery: /crystals store-give <ник> <количество> <transaction>");
+            return true;
         }
         if(name.equals("crystalcase")){if(!(sender instanceof Player p)){sender.sendMessage("Только игрок.");return true;}openCrystalCase(p);return true;}
         if(name.equals("titlecase")){if(!(sender instanceof Player p)){sender.sendMessage("Только игрок.");return true;}openTitleCase(p);return true;}
