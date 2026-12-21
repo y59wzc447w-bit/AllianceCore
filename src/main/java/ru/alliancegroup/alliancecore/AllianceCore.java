@@ -116,6 +116,13 @@ public final class AllianceCore extends JavaPlugin implements Listener {
 
     private long crystals(UUID id) { return getConfig().getLong("crystals.balances." + id, 0); }
     private void setCrystals(UUID id, long value) { getConfig().set("crystals.balances." + id, Math.max(0, value)); saveConfig(); }
+    // Normal gameplay crystals stay separate: they can be transferred and spent on cases.
+    private boolean takeCrystals(Player player, long amount) {
+        long balance = crystals(player.getUniqueId());
+        if (amount < 1 || balance < amount) return false;
+        setCrystals(player.getUniqueId(), balance - amount);
+        return true;
+    }
     private long purchasedCrystals(UUID id) { return getConfig().getLong("crystals.purchased-balances." + id, 0L); }
     private long shopCrystals(UUID id) {
         long earned = crystals(id);
