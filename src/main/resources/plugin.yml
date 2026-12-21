@@ -55,6 +55,12 @@ commands:
     description: Wipe persisted player and gameplay data (worlds and spawn preserved).
     usage: /vaip confirm
     permission: alliancecore.vaip
+  donate:
+    description: Open the donation shop or manage donor ranks.
+    usage: /donate [shop|info [player]|set <player> <rank>|remove <player>]
+  title:
+    description: Open the title menu or manage a player's title.
+    usage: /title [set <player> <title>|clear <player>]
   titlecase:
     description: Open the 50 Crystal title loot case.
     usage: /titlecase
@@ -74,4 +80,10 @@ permissions:
     default: op
   alliancecore.crystals.admin:
     description: Allows granting Crystal currency.
+    default: op
+  alliancecore.donate.admin:
+    description: Allows setting and removing donor ranks after donations.
+    default: op
+  alliancecore.title.admin:
+    description: Allows setting and clearing player titles.
     default: op
