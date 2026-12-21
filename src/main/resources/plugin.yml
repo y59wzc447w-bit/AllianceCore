@@ -67,6 +67,21 @@ commands:
   crystalcase:
     description: Open the Crystal donation case GUI.
     usage: /crystalcase
+  feed:
+    description: Restore hunger for Bronze rank and higher.
+    usage: /feed
+  heal:
+    description: Restore health for Silver rank and higher.
+    usage: /heal
+  ec:
+    description: Open ender chest for Gold rank and higher.
+    usage: /ec
+  fly:
+    description: Toggle flight for Diamond rank and higher.
+    usage: /fly
+  repair:
+    description: Repair held item for Mystic rank and higher.
+    usage: /repair
 
 permissions:
   alliancecore.megavaip:
