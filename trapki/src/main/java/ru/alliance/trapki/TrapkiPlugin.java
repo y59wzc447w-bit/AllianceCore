@@ -74,8 +74,8 @@ public final class TrapkiPlugin extends JavaPlugin implements Listener, CommandE
     private Clipboard trapClipboard;
     private final AtomicBoolean updateCheckRunning = new AtomicBoolean(false);
 
-    private static final String LATEST_RELEASE_API =
-            "https://api.github.com/repos/y59wzc447w-bit/AllianceCore/releases/latest";
+    private static final String RELEASES_API =
+            "https://api.github.com/repos/y59wzc447w-bit/AllianceCore/releases?per_page=100";
     private static final String RELEASE_DOWNLOAD_PREFIX =
             "https://github.com/y59wzc447w-bit/AllianceCore/releases/download/";
 
@@ -123,35 +123,38 @@ public final class TrapkiPlugin extends JavaPlugin implements Listener, CommandE
         }
 
         try {
-            String releaseJson = readUrl(LATEST_RELEASE_API, 10_000);
-            String assetsJson = extractJsonArray(releaseJson, "assets");
-            if (assetsJson == null) {
-                throw new IOException("GitHub latest release response has no assets array.");
-            }
-
+            // Do not use /releases/latest: another AllianceCore component may publish
+            // a newer release without a Trapki JAR. Search release history for the
+            // newest valid Trapki asset instead.
+            String releasesJson = readUrl(RELEASES_API, 10_000);
             String latestAssetName = null;
             String latestDownloadUrl = null;
             String latestVersion = null;
 
-            for (String assetJson : extractJsonObjects(assetsJson)) {
-                String name = extractJsonString(assetJson, "name");
-                String downloadUrl = extractJsonString(assetJson, "browser_download_url");
-                if (name == null || downloadUrl == null
-                        || !name.startsWith("Trapki-") || !name.endsWith(".jar")) {
-                    continue;
-                }
+            for (String releaseJson : extractJsonObjects(releasesJson)) {
+                String assetsJson = extractJsonArray(releaseJson, "assets");
+                if (assetsJson == null) continue;
 
-                String assetVersion = extractVersion(name);
-                if (assetVersion == null) continue;
-                if (latestVersion == null || compareVersions(assetVersion, latestVersion) > 0) {
-                    latestAssetName = name;
-                    latestDownloadUrl = downloadUrl;
-                    latestVersion = assetVersion;
+                for (String assetJson : extractJsonObjects(assetsJson)) {
+                    String name = extractJsonString(assetJson, "name");
+                    String downloadUrl = extractJsonString(assetJson, "browser_download_url");
+                    if (name == null || downloadUrl == null
+                            || !name.startsWith("Trapki-") || !name.endsWith(".jar")) {
+                        continue;
+                    }
+
+                    String assetVersion = extractVersion(name);
+                    if (assetVersion == null) continue;
+                    if (latestVersion == null || compareVersions(assetVersion, latestVersion) > 0) {
+                        latestAssetName = name;
+                        latestDownloadUrl = downloadUrl;
+                        latestVersion = assetVersion;
+                    }
                 }
             }
 
             if (latestAssetName == null || latestDownloadUrl == null || latestVersion == null) {
-                throw new IOException("No valid Trapki JAR asset was found in the latest GitHub release.");
+                throw new IOException("No valid Trapki JAR asset was found in the latest 100 GitHub releases.");
             }
 
             String currentVersion = getDescription().getVersion();
