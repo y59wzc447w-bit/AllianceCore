@@ -199,7 +199,7 @@ final class AllianceCoreUpdater {
             if (inString) {
                 if (escaped) {
                     escaped = false;
-                } else if (current == '\\\\') {
+                } else if (current == '\\') {
                     escaped = true;
                 } else if (current == '"') {
                     inString = false;
@@ -222,7 +222,7 @@ final class AllianceCoreUpdater {
                         if (normalized.equals(("alliancecore-" + version + ".jar").toLowerCase(Locale.ROOT))
                                 || (normalized.startsWith("alliancecore-") && normalized.endsWith(".jar")
                                 && normalized.contains(version.toLowerCase(Locale.ROOT)))) {
-                            return url.replace("\\\\/", "/");
+                            return url.replace("\\/", "/");
                         }
                     }
                     objectStart = -1;
