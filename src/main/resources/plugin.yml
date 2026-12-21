@@ -82,6 +82,15 @@ commands:
   repair:
     description: Repair held item for Mystic rank and higher.
     usage: /repair
+  kick:
+    description: Kick a player from the server.
+    usage: /kick <player> [reason]
+  mute:
+    description: Temporarily or permanently mute a player's chat.
+    usage: /mute <player> <10m|2h|1d|perm> [reason]
+  unmute:
+    description: Remove a player's chat mute.
+    usage: /unmute <player>
   staff:
     description: Set or remove staff ranks (server owner only).
     usage: /staff [set <player> <moder|st.moder>|remove <player>]
@@ -104,4 +113,7 @@ permissions:
     default: op
   alliancecore.title.admin:
     description: Allows setting and clearing player titles.
+    default: op
+  alliancecore.moderation.admin:
+    description: Grants owner-level moderation access.
     default: op
