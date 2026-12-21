@@ -1,3 +1,8 @@
+# Автоматическая проверка обновлений из GitHub Releases.
+auto-update:
+  enabled: true
+  check-interval-hours: 6
+
 # Файл схемы внутри plugins/Trapki.
 schematic-file: trapki.schem
 
@@ -61,4 +66,4 @@ messages:
   player-not-found: '&cИгрок не найден или не в сети.'
   given: '&aВыдано {amount} трапок игроку {player}.'
   reloaded: '&aКонфигурация Trapki перезагружена.'
-  help: '&bTrapki: &f/trapki give <игрок> [количество] &7| &f/trapki reload'
+  help: '&bTrapki: &f/trapki give <игрок> [количество] &7| &f/trapki reload &7| &f/trapki update'
