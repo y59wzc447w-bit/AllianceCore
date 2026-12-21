@@ -525,18 +525,31 @@ public final class TrapkiPlugin extends JavaPlugin implements Listener, CommandE
         return false;
     }
 
-    @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
+    @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = false)
     public void onPlayerUseTrapki(PlayerInteractEvent event) {
         if (event.getHand() != EquipmentSlot.HAND) return;
 
         Action action = event.getAction();
-        if (action != Action.RIGHT_CLICK_AIR && action != Action.RIGHT_CLICK_BLOCK) return;
+        boolean rightClickAir = action == Action.RIGHT_CLICK_AIR;
+        boolean rightClickBlock = action == Action.RIGHT_CLICK_BLOCK;
+        if (!rightClickAir && !rightClickBlock) return;
 
+        // A cancelled air-click can be produced by other interaction listeners.
+        // We still allow a marked Trapki item to activate in empty space, but do
+        // not override already-cancelled block interactions from protection plugins.
+        if (rightClickBlock && event.isCancelled()) return;
+        if (rightClickAir && !getConfig().getBoolean("activate-in-air", true)) return;
+
+        Player shooter = event.getPlayer();
         ItemStack usedItem = event.getItem();
+        if (usedItem == null) {
+            usedItem = shooter.getInventory().getItemInMainHand();
+        }
         if (!isTrapki(usedItem)) return;
 
         event.setCancelled(true);
-        Player shooter = event.getPlayer();
+        event.setUseInteractedBlock(org.bukkit.event.Event.Result.DENY);
+        event.setUseItemInHand(org.bukkit.event.Event.Result.DENY);
 
         if (!shooter.hasPermission("trapki.use")) {
             send(shooter, "messages.no-permission");
