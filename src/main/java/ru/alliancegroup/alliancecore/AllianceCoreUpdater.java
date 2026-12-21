@@ -189,17 +189,44 @@ final class AllianceCoreUpdater {
     }
 
     private static String findJarUrl(String assetsJson, String version) {
-        Matcher objects = Pattern.compile("\\{(.*?)\\}", Pattern.DOTALL).matcher(assetsJson);
-        while (objects.find()) {
-            String asset = objects.group(1);
-            String name = jsonString(asset, "name");
-            String url = jsonString(asset, "browser_download_url");
-            if (name == null || url == null) continue;
-            String normalized = name.toLowerCase(Locale.ROOT);
-            if (normalized.equals(("alliancecore-" + version + ".jar").toLowerCase(Locale.ROOT))
-                    || (normalized.startsWith("alliancecore-") && normalized.endsWith(".jar")
-                    && normalized.contains(version.toLowerCase(Locale.ROOT)))) {
-                return url.replace("\\/", "/");
+        int depth = 0;
+        int objectStart = -1;
+        boolean inString = false;
+        boolean escaped = false;
+
+        for (int i = 0; i < assetsJson.length(); i++) {
+            char current = assetsJson.charAt(i);
+            if (inString) {
+                if (escaped) {
+                    escaped = false;
+                } else if (current == '\\\\') {
+                    escaped = true;
+                } else if (current == '"') {
+                    inString = false;
+                }
+                continue;
+            }
+            if (current == '"') {
+                inString = true;
+            } else if (current == '{') {
+                if (depth == 0) objectStart = i;
+                depth++;
+            } else if (current == '}') {
+                depth--;
+                if (depth == 0 && objectStart >= 0) {
+                    String asset = assetsJson.substring(objectStart, i + 1);
+                    String name = jsonString(asset, "name");
+                    String url = jsonString(asset, "browser_download_url");
+                    if (name != null && url != null) {
+                        String normalized = name.toLowerCase(Locale.ROOT);
+                        if (normalized.equals(("alliancecore-" + version + ".jar").toLowerCase(Locale.ROOT))
+                                || (normalized.startsWith("alliancecore-") && normalized.endsWith(".jar")
+                                && normalized.contains(version.toLowerCase(Locale.ROOT)))) {
+                            return url.replace("\\\\/", "/");
+                        }
+                    }
+                    objectStart = -1;
+                }
             }
         }
         return null;
