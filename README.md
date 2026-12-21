@@ -72,6 +72,10 @@ MODER и ST.MODER имеют отдельные префиксы и приори
 ## Автоматическая сборка
 GitHub Actions собирает проект при каждом push в `main`. JAR скачивается в **Actions → последний успешный запуск → Artifacts**. Для Trapki есть отдельный workflow **Build Trapki**.
 
+### Автообновление AllianceCore
+
+При включённых настройках `updates.enabled: true` и `updates.check-on-startup: true` плагин при запуске проверяет последний стабильный GitHub Release, сравнивает версии и скачивает новый JAR в `plugins/update/AllianceCore.jar`. Paper установит его при следующем полном перезапуске сервера. Конфигурация и игровые данные остаются в `plugins/AllianceCore/config.yml`. Чтобы отключить проверку, установи `updates.enabled: false`.
+
 ## Установка
 1. Скопируй нужный JAR в папку сервера `plugins`.
 2. Перезапусти Paper.
