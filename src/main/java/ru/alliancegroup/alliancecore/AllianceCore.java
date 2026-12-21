@@ -26,6 +26,7 @@ import org.bukkit.event.entity.EntityExplodeEvent;
 import org.bukkit.event.player.PlayerInteractEvent;
 import org.bukkit.event.block.Action;
 import org.bukkit.event.player.PlayerJoinEvent;
+import org.bukkit.event.player.AsyncPlayerChatEvent;
 import org.bukkit.inventory.Inventory;
 import org.bukkit.inventory.InventoryHolder;
 import org.bukkit.inventory.ItemStack;
@@ -46,9 +47,11 @@ public final class AllianceCore extends JavaPlugin implements Listener {
     private static final int CASE_PRICE = 100;
     private static final int TITLE_CASE_PRICE = 50;
     private final Set<UUID> openingTitleCases = new HashSet<>();
+    private final Set<UUID> mutedPlayers = java.util.concurrent.ConcurrentHashMap.newKeySet();
 
     @Override public void onEnable() {
         saveDefaultConfig();
+        loadMutedPlayers();
         migrateLegacyTabConfig();
         getServer().getPluginManager().registerEvents(this, this);
         tabManager = new TabManager(this); tabManager.start();
@@ -96,6 +99,9 @@ public final class AllianceCore extends JavaPlugin implements Listener {
         sendResourcePack(event.getPlayer());
         if (tabManager != null) tabManager.updateAll();
         applyRank(event.getPlayer());
+        if (mutedPlayers.contains(event.getPlayer().getUniqueId())) {
+            event.getPlayer().sendMessage(muteStatusMessage(event.getPlayer().getUniqueId()));
+        }
         if (OWNER_UUID.equals(event.getPlayer().getUniqueId())) {
             event.getPlayer().sendTitle("§c§lOWNER", "§6Добро пожаловать, владелец HolyFake!", 10, 60, 10);
             Bukkit.broadcastMessage("§8[§c§lOWNER§8] §f" + event.getPlayer().getName() + " §eзашёл на HolyFake!");
@@ -218,6 +224,159 @@ public final class AllianceCore extends JavaPlugin implements Listener {
             case "MODER" -> "§8[§a§lMODER§8] §r";
             default -> "";
         };
+    }
+    private int moderationLevel(CommandSender sender) {
+        if (!(sender instanceof Player player)) return 4; // Console
+        if (player.hasPermission("alliancecore.moderation.admin")) return 3;
+        return switch (staffRank(player.getUniqueId())) {
+            case "OWNER" -> 3;
+            case "ST_MODER" -> 2;
+            case "MODER" -> 1;
+            default -> 0;
+        };
+    }
+
+    private int moderationLevel(UUID targetId, Player onlineTarget) {
+        if (onlineTarget != null && onlineTarget.hasPermission("alliancecore.moderation.admin")) return 3;
+        return switch (staffRank(targetId)) {
+            case "OWNER" -> 3;
+            case "ST_MODER" -> 2;
+            case "MODER" -> 1;
+            default -> 0;
+        };
+    }
+
+    private boolean canPunish(CommandSender sender, UUID targetId, Player onlineTarget) {
+        int actorLevel = moderationLevel(sender);
+        if (actorLevel < 1) {
+            sender.sendMessage("§cЭта команда доступна только MODER, ST.MODER и OWNER.");
+            return false;
+        }
+        if (sender instanceof Player player && player.getUniqueId().equals(targetId)) {
+            sender.sendMessage("§cНельзя применить наказание к самому себе.");
+            return false;
+        }
+        int targetLevel = moderationLevel(targetId, onlineTarget);
+        if (targetLevel >= actorLevel) {
+            sender.sendMessage("§cНельзя наказать игрока с таким же или более высоким staff-статусом.");
+            return false;
+        }
+        return true;
+    }
+
+    private void loadMutedPlayers() {
+        mutedPlayers.clear();
+        ConfigurationSection section = getConfig().getConfigurationSection("moderation.mutes");
+        if (section == null) return;
+        long now = System.currentTimeMillis();
+        boolean changed = false;
+        for (String rawId : new ArrayList<>(section.getKeys(false))) {
+            try {
+                UUID id = UUID.fromString(rawId);
+                long expiresAt = getConfig().getLong("moderation.mutes." + rawId + ".expires-at", 0L);
+                if (expiresAt > 0 && expiresAt <= now) {
+                    getConfig().set("moderation.mutes." + rawId, null);
+                    changed = true;
+                } else {
+                    mutedPlayers.add(id);
+                    if (expiresAt > 0) scheduleMuteExpiry(id, expiresAt);
+                }
+            } catch (IllegalArgumentException ex) {
+                getConfig().set("moderation.mutes." + rawId, null);
+                changed = true;
+            }
+        }
+        if (changed) saveConfig();
+    }
+
+    private void scheduleMuteExpiry(UUID id, long expiresAt) {
+        if (expiresAt <= 0L) return;
+        long remaining = Math.max(1L, expiresAt - System.currentTimeMillis());
+        long delayTicks = Math.max(1L, (remaining + 49L) / 50L);
+        Bukkit.getScheduler().runTaskLater(this, () -> {
+            String path = "moderation.mutes." + id;
+            long currentExpiry = getConfig().getLong(path + ".expires-at", -1L);
+            if (currentExpiry != expiresAt) return;
+            if (currentExpiry > 0L && currentExpiry <= System.currentTimeMillis()) {
+                getConfig().set(path, null);
+                saveConfig();
+                mutedPlayers.remove(id);
+                Player player = Bukkit.getPlayer(id);
+                if (player != null) player.sendMessage("§aСрок мута истёк. Теперь ты можешь писать в чат.");
+            } else if (currentExpiry > 0L) {
+                scheduleMuteExpiry(id, currentExpiry);
+            }
+        }, delayTicks);
+    }
+
+    private long parseMuteDuration(String input) {
+        if (input == null) return -1L;
+        String value = input.toLowerCase(Locale.ROOT);
+        if (value.equals("perm") || value.equals("permanent") || value.equals("навсегда")) return 0L;
+        if (value.length() < 2) return -1L;
+        char unit = value.charAt(value.length() - 1);
+        long multiplier = switch (unit) {
+            case 's' -> 1_000L;
+            case 'm' -> 60_000L;
+            case 'h' -> 3_600_000L;
+            case 'd' -> 86_400_000L;
+            case 'w' -> 604_800_000L;
+            default -> -1L;
+        };
+        if (multiplier < 0) return -1L;
+        try {
+            long amount = Long.parseLong(value.substring(0, value.length() - 1));
+            if (amount <= 0) return -1L;
+            long millis = Math.multiplyExact(amount, multiplier);
+            return millis <= 31_536_000_000L ? millis : -1L;
+        } catch (NumberFormatException | ArithmeticException ex) {
+            return -1L;
+        }
+    }
+
+    private String formatMuteTime(long millis) {
+        long seconds = Math.max(1L, (millis + 999L) / 1_000L);
+        long days = seconds / 86_400L;
+        long hours = (seconds % 86_400L) / 3_600L;
+        long minutes = (seconds % 3_600L) / 60L;
+        if (days > 0) return days + "д " + hours + "ч";
+        if (hours > 0) return hours + "ч " + minutes + "м";
+        if (minutes > 0) return minutes + "м";
+        return seconds + "с";
+    }
+
+    private String muteStatusMessage(UUID id) {
+        String path = "moderation.mutes." + id;
+        String reason = getConfig().getString(path + ".reason", "Не указана");
+        long expiresAt = getConfig().getLong(path + ".expires-at", 0L);
+        String remaining = expiresAt == 0L ? "навсегда" : formatMuteTime(Math.max(0L, expiresAt - System.currentTimeMillis()));
+        return "§c§lЧАТ ЗАБЛОКИРОВАН §8» §7Осталось: §e" + remaining + "§7. Причина: §f" + reason;
+    }
+
+    private UUID findMutedUuid(String playerName) {
+        Player online = Bukkit.getPlayerExact(playerName);
+        if (online != null) return online.getUniqueId();
+        ConfigurationSection section = getConfig().getConfigurationSection("moderation.mutes");
+        if (section == null) return null;
+        for (String rawId : section.getKeys(false)) {
+            if (playerName.equalsIgnoreCase(getConfig().getString("moderation.mutes." + rawId + ".name", ""))) {
+                try { return UUID.fromString(rawId); } catch (IllegalArgumentException ignored) { return null; }
+            }
+        }
+        return null;
+    }
+
+    @EventHandler
+    public void onMutedChat(AsyncPlayerChatEvent event) {
+        UUID id = event.getPlayer().getUniqueId();
+        if (!mutedPlayers.contains(id)) return;
+        event.setCancelled(true);
+        Player player = event.getPlayer();
+        Bukkit.getScheduler().runTask(this, () -> {
+            if (player.isOnline() && mutedPlayers.contains(id)) {
+                player.sendMessage(muteStatusMessage(id));
+            }
+        });
     }
 
     public String rankPrefix(Player p) {
@@ -695,6 +854,81 @@ public final class AllianceCore extends JavaPlugin implements Listener {
             }
             return true;
         }
+        if (name.equals("kick")) {
+            if (args.length < 1) {
+                sender.sendMessage("§e/kick <игрок> [причина]");
+                return true;
+            }
+            Player target = Bukkit.getPlayerExact(args[0]);
+            if (target == null) {
+                sender.sendMessage("§cИгрок должен быть онлайн.");
+                return true;
+            }
+            if (!canPunish(sender, target.getUniqueId(), target)) return true;
+            String reason = args.length >= 2 ? String.join(" ", Arrays.copyOfRange(args, 1, args.length)) : "Нарушение правил";
+            String by = sender instanceof Player player ? player.getName() : "Консоль";
+            target.kickPlayer("§c§lТЫ БЫЛ КИКНУТ С СЕРВЕРА\n§7Причина: §f" + reason + "\n§7Модератор: §f" + by);
+            sender.sendMessage("§aИгрок §f" + target.getName() + " §aкикнут. Причина: §f" + reason);
+            getLogger().info(by + " kicked " + target.getName() + ": " + reason);
+            return true;
+        }
+
+        if (name.equals("mute")) {
+            if (args.length < 2) {
+                sender.sendMessage("§e/mute <игрок> <время|perm> [причина]");
+                sender.sendMessage("§7Примеры: 10m, 2h, 1d, 7d, perm");
+                return true;
+            }
+            Player target = Bukkit.getPlayerExact(args[0]);
+            if (target == null) {
+                sender.sendMessage("§cИгрок должен быть онлайн.");
+                return true;
+            }
+            if (!canPunish(sender, target.getUniqueId(), target)) return true;
+            long duration = parseMuteDuration(args[1]);
+            if (duration < 0L) {
+                sender.sendMessage("§cНеверное время. Форматы: 10s, 15m, 2h, 1d, 1w или perm. Максимум — 365d.");
+                return true;
+            }
+            String reason = args.length >= 3 ? String.join(" ", Arrays.copyOfRange(args, 2, args.length)) : "Нарушение правил чата";
+            String by = sender instanceof Player player ? player.getName() : "Консоль";
+            long expiresAt = duration == 0L ? 0L : System.currentTimeMillis() + duration;
+            String path = "moderation.mutes." + target.getUniqueId();
+            getConfig().set(path + ".name", target.getName());
+            getConfig().set(path + ".expires-at", expiresAt);
+            getConfig().set(path + ".reason", reason);
+            getConfig().set(path + ".by", by);
+            getConfig().set(path + ".created-at", System.currentTimeMillis());
+            saveConfig();
+            mutedPlayers.add(target.getUniqueId());
+            if (expiresAt > 0L) scheduleMuteExpiry(target.getUniqueId(), expiresAt);
+            target.sendMessage(muteStatusMessage(target.getUniqueId()));
+            sender.sendMessage("§aИгрок §f" + target.getName() + " §aполучил мут на §e" + (duration == 0L ? "навсегда" : formatMuteTime(duration)) + "§a. Причина: §f" + reason);
+            getLogger().info(by + " muted " + target.getName() + " for " + (duration == 0L ? "permanent" : formatMuteTime(duration)) + ": " + reason);
+            return true;
+        }
+
+        if (name.equals("unmute")) {
+            if (args.length != 1) {
+                sender.sendMessage("§e/unmute <игрок>");
+                return true;
+            }
+            UUID targetId = findMutedUuid(args[0]);
+            if (targetId == null || !getConfig().contains("moderation.mutes." + targetId)) {
+                sender.sendMessage("§cДля этого игрока мут не найден.");
+                return true;
+            }
+            Player target = Bukkit.getPlayer(targetId);
+            if (!canPunish(sender, targetId, target)) return true;
+            getConfig().set("moderation.mutes." + targetId, null);
+            saveConfig();
+            mutedPlayers.remove(targetId);
+            sender.sendMessage("§aМут игрока §f" + args[0] + " §aснят.");
+            if (target != null) target.sendMessage("§aТвой мут снят. Теперь ты можешь писать в чат.");
+            getLogger().info((sender instanceof Player player ? player.getName() : "Console") + " unmuted " + args[0]);
+            return true;
+        }
+
         if (name.equals("staff")) {
             if (!(sender instanceof Player owner) || !OWNER_UUID.equals(owner.getUniqueId())) {
                 sender.sendMessage("§cТолько владелец сервера может выдавать и снимать staff-ранги.");
