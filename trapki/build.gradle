@@ -11,10 +11,15 @@ repositories {
         url = 'https://repo.papermc.io/repository/maven-public/'
     }
     mavenCentral()
+    maven {
+        name = 'enginehub'
+        url = 'https://maven.enginehub.org/repo/'
+    }
 }
 
 dependencies {
     compileOnly 'io.papermc.paper:paper-api:1.21.11-R0.1-SNAPSHOT'
+    compileOnly 'com.sk89q.worldedit:worldedit-bukkit:7.3.19'
 }
 
 java {
@@ -33,6 +38,9 @@ tasks.named('jar') {
 }
 
 processResources {
+    from(rootProject.file('trapki.schem')) {
+        into ''
+    }
     filesMatching('plugin.yml') {
         expand(version: project.version)
     }
