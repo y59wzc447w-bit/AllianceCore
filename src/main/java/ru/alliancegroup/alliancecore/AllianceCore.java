@@ -26,6 +26,7 @@ import org.bukkit.event.entity.EntityExplodeEvent;
 import org.bukkit.event.player.PlayerInteractEvent;
 import org.bukkit.event.block.Action;
 import org.bukkit.event.player.PlayerJoinEvent;
+import org.bukkit.event.player.PlayerRespawnEvent;
 import org.bukkit.event.player.AsyncPlayerChatEvent;
 import org.bukkit.inventory.Inventory;
 import org.bukkit.inventory.InventoryHolder;
@@ -96,22 +97,48 @@ public final class AllianceCore extends JavaPlugin implements Listener {
         }
     }
 
+    private Location getServerSpawn() {
+        Location configured = loadLocation("spawn");
+        if (configured != null) return configured;
+        if (Bukkit.getWorlds().isEmpty()) return null;
+        return Bukkit.getWorlds().get(0).getSpawnLocation();
+    }
+
     @EventHandler public void onJoin(PlayerJoinEvent event) {
-        sendResourcePack(event.getPlayer());
+        Player joined = event.getPlayer();
+        boolean firstJoin = !joined.hasPlayedBefore();
+        sendResourcePack(joined);
         if (tabManager != null) tabManager.updateAll();
-        applyRank(event.getPlayer());
-        deliverPendingStoreCrystals(event.getPlayer());
-        if (mutedPlayers.contains(event.getPlayer().getUniqueId())) {
-            event.getPlayer().sendMessage(muteStatusMessage(event.getPlayer().getUniqueId()));
+        applyRank(joined);
+        deliverPendingStoreCrystals(joined);
+        if (firstJoin) {
+            Bukkit.getScheduler().runTask(this, () -> {
+                if (!joined.isOnline()) return;
+                Location spawn = getServerSpawn();
+                if (spawn != null) {
+                    joined.teleport(spawn);
+                    joined.sendMessage("§a✦ Добро пожаловать на HolyFake! Ты появился на спавне.");
+                } else {
+                    joined.sendMessage("§eСпавн пока не настроен. Администратор может установить его командой /setspawn.");
+                }
+            });
         }
-        if (OWNER_UUID.equals(event.getPlayer().getUniqueId())) {
-            event.getPlayer().sendTitle("§c§lOWNER", "§6Добро пожаловать, владелец HolyFake!", 10, 60, 10);
-            Bukkit.broadcastMessage("§8[§c§lOWNER§8] §f" + event.getPlayer().getName() + " §eзашёл на HolyFake!");
+        if (mutedPlayers.contains(joined.getUniqueId())) {
+            joined.sendMessage(muteStatusMessage(joined.getUniqueId()));
+        }
+        if (OWNER_UUID.equals(joined.getUniqueId())) {
+            joined.sendTitle("§c§lOWNER", "§6Добро пожаловать, владелец HolyFake!", 10, 60, 10);
+            Bukkit.broadcastMessage("§8[§c§lOWNER§8] §f" + joined.getName() + " §eзашёл на HolyFake!");
         }
         if (economy == null) return;
-        String path = "auction.pending-payments." + event.getPlayer().getUniqueId();
+        String path = "auction.pending-payments." + joined.getUniqueId();
         double amount = getConfig().getDouble(path, 0);
-        if (amount > 0) { economy.depositPlayer(event.getPlayer(), amount); getConfig().set(path, null); saveConfig(); event.getPlayer().sendMessage("§aТебе начислено §e" + economy.format(amount) + " §aза продажи на аукционе."); }
+        if (amount > 0) { economy.depositPlayer(joined, amount); getConfig().set(path, null); saveConfig(); joined.sendMessage("§aТебе начислено §e" + economy.format(amount) + " §aза продажи на аукционе."); }
+    }
+
+    @EventHandler public void onRespawn(PlayerRespawnEvent event) {
+        Location spawn = getServerSpawn();
+        if (spawn != null) event.setRespawnLocation(spawn);
     }
 
     private long crystals(UUID id) { return getConfig().getLong("crystals.balances." + id, 0); }
