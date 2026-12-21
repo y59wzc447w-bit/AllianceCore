@@ -11,7 +11,11 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
+
+concurrency:
+  group: trapki-build-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   build:
@@ -41,3 +45,15 @@ jobs:
           path: trapki/build/libs/Trapki-*.jar
           if-no-files-found: error
           retention-days: 14
+
+      - name: Publish GitHub release for auto-updater
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: trapki-v1.0.${{ github.run_number }}
+          name: Trapki 1.0.${{ github.run_number }}
+          target_commitish: ${{ github.sha }}
+          files: trapki/build/libs/Trapki-*.jar
+          make_latest: true
+          generate_release_notes: false
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
