@@ -14,4 +14,4 @@ Free static website hosted by GitHub Pages.
 Minecraft Java 1.21.11  
 Server address: `holikfake.play.minekube.net`
 
-The online counter queries the public mcsrvstat.us status API every 60 seconds. If that service cannot reach the server, the site still shows the connection address.
+The online counter queries the public mcsrvstat.us status API every 60 seconds. If that service cannot reach the server, the site still shows the connection address.\n\n## Store\nThe store is at `docs/shop/index.html` and is reachable from the homepage navigation. It lists the six in-game donor ranks and their crystal prices. Purchases are completed inside Minecraft with `/donate`; no real-money checkout or payment processor is configured.
