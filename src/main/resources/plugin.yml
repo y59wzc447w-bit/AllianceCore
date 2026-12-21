@@ -82,6 +82,9 @@ commands:
   repair:
     description: Repair held item for Mystic rank and higher.
     usage: /repair
+  staff:
+    description: Set or remove staff ranks (server owner only).
+    usage: /staff [set <player> <moder|st.moder>|remove <player>]
 
 permissions:
   alliancecore.megavaip:
