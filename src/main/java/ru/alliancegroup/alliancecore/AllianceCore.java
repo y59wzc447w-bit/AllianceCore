@@ -100,6 +100,7 @@ public final class AllianceCore extends JavaPlugin implements Listener {
         sendResourcePack(event.getPlayer());
         if (tabManager != null) tabManager.updateAll();
         applyRank(event.getPlayer());
+        deliverPendingStoreCrystals(event.getPlayer());
         if (mutedPlayers.contains(event.getPlayer().getUniqueId())) {
             event.getPlayer().sendMessage(muteStatusMessage(event.getPlayer().getUniqueId()));
         }
@@ -133,17 +134,60 @@ public final class AllianceCore extends JavaPlugin implements Listener {
         return true;
     }
     private void addCrystals(UUID id, long amount) { if(amount>0)setCrystals(id,Math.min(Long.MAX_VALUE-amount,crystals(id))+amount); }
-    private boolean grantPurchasedCrystals(UUID id, long amount, String transaction) {
-        if (amount <= 0 || transaction == null || !transaction.matches("[A-Za-z0-9_-]{1,128}")) return false;
+    private boolean grantPurchasedCrystals(String username, long amount, String transaction) {
+        if (username == null || !username.matches("[A-Za-z0-9_]{3,16}") || amount <= 0
+                || transaction == null || !transaction.matches("[A-Za-z0-9_-]{1,128}")) return false;
         List<String> completed = new ArrayList<>(getConfig().getStringList("crystals.store-transactions"));
         if (completed.contains(transaction)) return false;
-        long balance = purchasedCrystals(id);
-        if (amount > Long.MAX_VALUE - balance) return false;
-        completed.add(transaction);
-        getConfig().set("crystals.store-transactions", completed);
-        getConfig().set("crystals.purchased-balances." + id, balance + amount);
-        saveConfig();
+
+        Player online = Bukkit.getPlayerExact(username);
+        String usernameKey = username.toLowerCase(Locale.ROOT);
+        if (online != null) {
+            long balance = purchasedCrystals(online.getUniqueId());
+            if (amount > Long.MAX_VALUE - balance) return false;
+            completed.add(transaction);
+            getConfig().set("crystals.store-transactions", completed);
+            getConfig().set("crystals.purchased-balances." + online.getUniqueId(), balance + amount);
+            saveConfig();
+            online.sendMessage("§d✦ Покупка подтверждена! Начислено §b" + amount + " §dкупленных кристаллов.");
+        } else {
+            // Keep the delivery by username until the player joins. This avoids
+            // guessing UUIDs on servers that may run in online-mode or AuthMe/offline-mode.
+            completed.add(transaction);
+            getConfig().set("crystals.store-transactions", completed);
+            getConfig().set("crystals.pending-store-deliveries." + usernameKey + "." + transaction, amount);
+            saveConfig();
+        }
         return true;
+    }
+
+    private void deliverPendingStoreCrystals(Player player) {
+        String usernameKey = player.getName().toLowerCase(Locale.ROOT);
+        String path = "crystals.pending-store-deliveries." + usernameKey;
+        ConfigurationSection pending = getConfig().getConfigurationSection(path);
+        if (pending == null) return;
+
+        long total = 0L;
+        for (String transaction : pending.getKeys(false)) {
+            long amount = pending.getLong(transaction, 0L);
+            if (amount <= 0 || amount > Long.MAX_VALUE - total) {
+                getLogger().severe("Invalid pending Tebex crystal delivery for " + player.getName()
+                        + ". Keeping it for manual review.");
+                return;
+            }
+            total += amount;
+        }
+        long balance = purchasedCrystals(player.getUniqueId());
+        if (total <= 0 || total > Long.MAX_VALUE - balance) {
+            getLogger().severe("Cannot apply pending Tebex crystal delivery to " + player.getName()
+                    + " due to an invalid amount or balance overflow.");
+            return;
+        }
+
+        getConfig().set("crystals.purchased-balances." + player.getUniqueId(), balance + total);
+        getConfig().set(path, null);
+        saveConfig();
+        player.sendMessage("§d✦ На твой аккаунт зачислено §b" + total + " §dкупленных кристаллов за заказ Tebex.");
     }
     private void openCrystalCase(Player p) {
         CaseHolder holder=new CaseHolder(); Inventory inv=Bukkit.createInventory(holder,27,"§8✦ §dКрисстал-кейс §8✦"); holder.inventory=inv;
@@ -737,15 +781,12 @@ public final class AllianceCore extends JavaPlugin implements Listener {
                     sender.sendMessage("[AllianceCore] Invalid Tebex crystal grant arguments.");
                     return true;
                 }
-                OfflinePlayer target=Bukkit.getOfflinePlayer(username);
-                UUID targetId=target.getUniqueId();
-                if(!grantPurchasedCrystals(targetId,amount,transaction)){
+                if(!grantPurchasedCrystals(username,amount,transaction)){
                     sender.sendMessage("[AllianceCore] Tebex transaction was already processed or grant data was invalid: "+transaction);
                     return true;
                 }
-                sender.sendMessage("[AllianceCore] Credited "+amount+" purchased crystals to "+username+" (transaction "+transaction+").");
-                Player online=Bukkit.getPlayer(targetId);
-                if(online!=null) online.sendMessage("§d✦ Покупка подтверждена! Начислено §b"+amount+" §dкупленных кристаллов.");
+                sender.sendMessage("[AllianceCore] Accepted Tebex order "+transaction+" for "+username
+                        + ". Crystals were credited or queued for the next login.");
                 return true;
             }
             sender.sendMessage("§e/crystals [top|pay игрок сумма|give игрок сумма]");
