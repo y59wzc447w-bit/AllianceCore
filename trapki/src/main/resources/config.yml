@@ -1,3 +1,9 @@
+# Файл схемы внутри plugins/Trapki.
+schematic-file: trapki.schem
+
+# Слой постройки (в блоках от нижнего края схемы), на котором находится игрок.
+schematic-platform-y-offset: 2
+
 # Длительность домика-ловушки в секундах.
 duration-seconds: 20
 
