@@ -3,7 +3,8 @@ version: '${version}'
 main: ru.alliance.trapki.TrapkiPlugin
 api-version: '1.21.11'
 author: AllianceGroup
-description: Temporary PvP trap cages for Paper 1.21.11
+description: Schematic-based temporary PvP trap for Paper 1.21.11
+depend: [WorldEdit]
 commands:
   trapki:
     description: Trapki management command
