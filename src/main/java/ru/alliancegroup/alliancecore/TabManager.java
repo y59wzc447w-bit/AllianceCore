@@ -35,6 +35,7 @@ public final class TabManager {
 
             String nameFormat = plugin.getConfig().getString("tab.player-name-format", "§7» §f%title%%rank%%player%");
             player.setPlayerListName(format(nameFormat, player, online, max, ip));
+            player.setPlayerListOrder(plugin.rankTabOrder(player));
         }
     }
 
