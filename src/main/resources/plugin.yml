@@ -45,7 +45,7 @@ commands:
     description: Manage your region name.
     usage: /region name <name>
   crystals:
-    description: Crystal currency wallet and transfers.
+    description: Earned and purchased crystal wallet, transfers and Tebex delivery.
     usage: /crystals [top|pay|give]
   mega:
     description: Confirmed full loaded-world block wipe while preserving titles, ranks and crystals.
