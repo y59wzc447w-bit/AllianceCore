@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#08110f">
+<meta name="description" content="Магазин HolikFake — привилегии и улучшения за внутриигровые кристаллы.">
+<link rel="canonical" href="https://y59wzc447w-bit.github.io/AllianceCore/shop/">
+<title>Магазин — HolikFake</title>
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700;800&family=Russo+One&display=swap" rel="stylesheet">
+<style>
+:root{--bg:#08110f;--panel:#101d19;--text:#f0f5ef;--muted:#91a49a;--green:#b7f36b;--line:rgba(207,239,213,.12);--font:'Manrope',Arial,sans-serif;--display:'Russo One',Impact,sans-serif}
+*{box-sizing:border-box}html{scroll-behavior:smooth}body{margin:0;background:var(--bg);color:var(--text);font-family:var(--font)}a{color:inherit;text-decoration:none}.wrap{max-width:1120px;margin:auto;padding:0 26px}
+header{height:76px;border-bottom:1px solid var(--line);display:flex;align-items:center;justify-content:space-between;padding:0 max(calc((100vw - 1068px)/2),5vw);position:sticky;top:0;background:#08110fee;backdrop-filter:blur(16px);z-index:5}.brand{font:23px var(--display);letter-spacing:1px}.brand b{color:var(--green)}.back{color:var(--muted);font-size:11px;font-weight:800}.back:hover{color:var(--green)}
+.hero{padding:80px 0 52px}.eyebrow,.kicker{color:var(--green);font-size:10px;font-weight:800;letter-spacing:2.5px}.dot{display:inline-block;width:7px;height:7px;background:var(--green);border-radius:50%;margin-right:9px;box-shadow:0 0 14px var(--green)}
+h1,h2,h3{font-family:var(--display);font-weight:400}h1{font-size:clamp(48px,7vw,80px);line-height:1.04;margin:20px 0}h1 em{color:var(--green);font-style:normal}.intro{max-width:620px;color:var(--muted);font-size:14px;line-height:1.9}
+.notice{margin:24px 0 0;padding:16px 18px;border:1px solid #b7f36b55;background:#b7f36b0d;color:#d9ebcf;font-size:11px;line-height:1.8}
+.section-head{display:flex;justify-content:space-between;align-items:end;gap:25px;margin:25px 0 30px}.section-head h2{font-size:clamp(30px,4vw,48px);margin:14px 0 0}.section-head p{max-width:380px;color:var(--muted);font-size:12px;line-height:1.8}
+.products{display:grid;grid-template-columns:repeat(3,1fr);gap:14px;padding-bottom:80px}.product{background:var(--panel);border:1px solid var(--line);padding:25px;position:relative;display:flex;flex-direction:column;min-height:290px}.product.featured{border-color:#b7f36b70;box-shadow:inset 0 0 40px #b7f36b08}.tag{font-size:9px;color:var(--muted);letter-spacing:1.8px;font-weight:800}.rank{font:25px var(--display);margin-top:23px;color:var(--accent)}.price{font:32px var(--display);margin:15px 0 2px}.unit{font-size:9px;color:var(--muted);letter-spacing:1.4px}.features{padding:0 0 0 17px;color:#b1c0b5;font-size:11px;line-height:2;margin:18px 0 22px;flex:1}.buy{display:block;text-align:center;padding:14px 12px;background:var(--green);color:#15200f;font-size:10px;font-weight:900;letter-spacing:.7px}.buy:hover{filter:brightness(1.08)}.bronze{--accent:#d99a63}.silver{--accent:#d1dddd}.gold{--accent:#f0c75e}.diamond{--accent:#6de4e4}.mystic{--accent:#bd91f3}.alliance{--accent:#b7f36b}
+.steps{padding:72px 0;background:#0d1915;border-top:1px solid var(--line);border-bottom:1px solid var(--line)}.steps h2{font-size:clamp(32px,4vw,50px);margin:16px 0 30px}.step-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:12px}.step{padding:22px;border:1px solid var(--line);background:#101d19}.step b{color:var(--green);font:20px var(--display)}.step h3{font-size:17px;margin:15px 0 8px}.step p{font-size:11px;line-height:1.8;color:var(--muted)}
+.cmd{display:inline-flex;align-items:center;gap:10px;padding:12px 15px;border:1px solid var(--line);background:#101d19;color:var(--green);font:16px var(--display);cursor:pointer}.cmd small{font:9px var(--font);color:var(--muted)}
+.ip{margin:55px 0 70px;padding:25px;background:var(--green);color:#14200f;display:flex;align-items:center;justify-content:space-between;gap:20px}.ip small{display:block;font-size:9px;letter-spacing:1.5px;font-weight:900;margin-bottom:8px}.ip strong{font:clamp(15px,2.4vw,22px) var(--display);overflow-wrap:anywhere}.ip button{border:0;background:#102019;color:#b7f36b;padding:15px 17px;font-weight:900;font-size:10px;cursor:pointer}
+footer{padding:26px 0 35px;border-top:1px solid var(--line);display:flex;justify-content:space-between;color:var(--muted);font-size:9px;letter-spacing:1px}
+@media(max-width:850px){.products{grid-template-columns:repeat(2,1fr)}.section-head{display:block}.section-head p{margin-top:15px}}@media(max-width:560px){header{height:65px;padding:0 20px}.brand{font-size:19px}.wrap{padding-left:20px;padding-right:20px}.hero{padding:58px 0 35px}.products,.step-grid{grid-template-columns:1fr}.product{min-height:250px}.ip{align-items:flex-start;flex-direction:column}.ip button{width:100%}footer{flex-wrap:wrap;gap:12px}}
+</style>
+</head>
+<body>
+<header><a class="brand" href="../">HOLIK<b>FAKE</b></a><a class="back" href="../">← НА ГЛАВНУЮ</a></header>
+<main>
+<section class="wrap hero"><div class="eyebrow"><span class="dot"></span>HOLIKFAKE / STORE</div><h1>ТВОЙ РАНГ.<br><em>ТВОИ ПРАВИЛА.</em></h1><p class="intro">Выбирай привилегию, открывай новые команды и расширяй возможности на сервере. Все товары в этом магазине оплачиваются внутриигровыми кристаллами.</p><div class="notice">Это внутриигровой каталог, а не оплата банковской картой. Для покупки зайди на сервер и открой <b>/donate</b>. OWNER — личная роль владельца, её нельзя купить.</div></section>
+<section class="wrap"><div class="section-head"><div><div class="kicker">01 / ПРИВИЛЕГИИ</div><h2>ВЫБЕРИ СВОЙ УРОВЕНЬ</h2></div><p>Указана полная стоимость ранга. При переходе на следующий уровень плагин автоматически вычитает стоимость уже имеющегося ранга.</p></div>
+<div class="products">
+<article class="product bronze"><div class="tag">СТАРТ</div><div class="rank">BRONZE</div><div class="price">250</div><div class="unit">КРИСТАЛЛОВ</div><ul class="features"><li>Команда <b>/feed</b></li><li>До 2 домов</li><li>Цветной префикс</li><li>Выше в списке TAB</li></ul><a class="buy" href="#how-to-buy">КАК КУПИТЬ ↗</a></article>
+<article class="product silver"><div class="tag">КОМФОРТ</div><div class="rank">SILVER</div><div class="price">750</div><div class="unit">КРИСТАЛЛОВ</div><ul class="features"><li>Все возможности Bronze</li><li>Команда <b>/heal</b></li><li>До 3 домов</li><li>Цветной префикс и TAB</li></ul><a class="buy" href="#how-to-buy">КАК КУПИТЬ ↗</a></article>
+<article class="product gold"><div class="tag">ПОПУЛЯРНЫЙ УРОВЕНЬ</div><div class="rank">GOLD</div><div class="price">1 500</div><div class="unit">КРИСТАЛЛОВ</div><ul class="features"><li>Все возможности Silver</li><li>Команда <b>/ec</b></li><li>До 5 домов</li><li>Цветной префикс и TAB</li></ul><a class="buy" href="#how-to-buy">КАК КУПИТЬ ↗</a></article>
+<article class="product diamond"><div class="tag">БОЛЬШЕ СВОБОДЫ</div><div class="rank">DIAMOND</div><div class="price">3 000</div><div class="unit">КРИСТАЛЛОВ</div><ul class="features"><li>Все возможности Gold</li><li>Команда <b>/fly</b></li><li>До 7 домов</li><li>Цветной префикс и TAB</li></ul><a class="buy" href="#how-to-buy">КАК КУПИТЬ ↗</a></article>
+<article class="product mystic"><div class="tag">ПРОДВИНУТЫЙ</div><div class="rank">MYSTIC</div><div class="price">6 000</div><div class="unit">КРИСТАЛЛОВ</div><ul class="features"><li>Все возможности Diamond</li><li>Команда <b>/repair</b></li><li>До 10 домов</li><li>Цветной префикс и TAB</li></ul><a class="buy" href="#how-to-buy">КАК КУПИТЬ ↗</a></article>
+<article class="product alliance featured"><div class="tag">МАКСИМАЛЬНЫЙ ПУБЛИЧНЫЙ РАНГ</div><div class="rank">ALLIANCE</div><div class="price">12 000</div><div class="unit">КРИСТАЛЛОВ</div><ul class="features"><li>Все предыдущие возможности</li><li>До 15 домов</li><li>Особый префикс</li><li>Первое место среди донат-рангов в TAB</li></ul><a class="buy" href="#how-to-buy">КАК КУПИТЬ ↗</a></article>
+</div></section>
+<section class="steps" id="how-to-buy"><div class="wrap"><div class="kicker">02 / ПОКУПКА</div><h2>КАК ПОЛУЧИТЬ ПРИВИЛЕГИЮ</h2><div class="step-grid"><article class="step"><b>01</b><h3>ЗАЙДИ НА СЕРВЕР</h3><p>Подключись к HolikFake по IP ниже и войди в свой игровой аккаунт.</p></article><article class="step"><b>02</b><h3>ПРОВЕРЬ БАЛАНС</h3><p>Введи <b>/crystals</b>, чтобы посмотреть количество кристаллов на своём аккаунте.</p></article><article class="step"><b>03</b><h3>ОТКРОЙ МАГАЗИН</h3><p>Введи <b>/donate</b>, выбери нужный ранг и подтверди покупку прямо в игровом меню.</p></article></div><p style="color:var(--muted);font-size:10px;line-height:1.8;margin-top:22px">Если улучшаешь уже имеющийся ранг, повторно платить полную стоимость не нужно: сервер рассчитает доплату автоматически.</p><button class="cmd" id="copyCommand">/donate <small>КОПИРОВАТЬ КОМАНДУ</small></button></div></section>
+<section class="wrap"><div class="ip"><div><small>IP-АДРЕС СЕРВЕРА</small><strong>holikfake.play.minekube.net</strong></div><button id="copyIp">СКОПИРОВАТЬ IP</button></div><p id="feedback" role="status" style="min-height:18px;color:var(--green);font-size:11px"></p></section>
+</main>
+<footer class="wrap"><a class="brand" href="../">HOLIK<b>FAKE</b></a><span>© <span id="year"></span> HOLIKFAKE</span><a href="../" style="color:var(--green)">НА ГЛАВНУЮ ↑</a></footer>
+<script>
+document.getElementById('year').textContent=new Date().getFullYear();
+async function copy(value,message){const f=document.getElementById('feedback');try{await navigator.clipboard.writeText(value);f.textContent='✓ '+message}catch{f.textContent=value}}
+document.getElementById('copyCommand').addEventListener('click',()=>copy('/donate','Команда /donate скопирована.'));
+document.getElementById('copyIp').addEventListener('click',()=>copy('holikfake.play.minekube.net','IP сервера скопирован.'));
+</script>
+</body></html>
