@@ -203,13 +203,37 @@ public final class AllianceCore extends JavaPlugin implements Listener {
         String raw=getConfig().getString("titles."+p.getUniqueId(),"");
         return raw.isBlank() ? "" : "§8[§r"+titleGradient(raw)+"§8] §r";
     }
+    private String staffRank(UUID id) {
+        if (OWNER_UUID.equals(id)) return "OWNER";
+        String value = getConfig().getString("staff.ranks." + id, "");
+        if ("MODER".equalsIgnoreCase(value)) return "MODER";
+        if ("ST_MODER".equalsIgnoreCase(value)) return "ST_MODER";
+        return "";
+    }
+
+    private String staffPrefix(Player p) {
+        return switch (staffRank(p.getUniqueId())) {
+            case "OWNER" -> "§8[§c§lOWNER§8] §r";
+            case "ST_MODER" -> "§8[§6§lST.MODER§8] §r";
+            case "MODER" -> "§8[§a§lMODER§8] §r";
+            default -> "";
+        };
+    }
+
     public String rankPrefix(Player p) {
+        String staff = staffPrefix(p);
+        if (!staff.isEmpty()) return staff;
         int ix = rankIndex(playerRank(p.getUniqueId()));
         return ix < 0 ? "" : "§8[§r" + gradientRank(ix) + "§8] §r";
     }
+
     public int rankTabOrder(Player p) {
+        String staff = staffRank(p.getUniqueId());
+        if (staff.equals("OWNER")) return 1;
+        if (staff.equals("ST_MODER")) return 2;
+        if (staff.equals("MODER")) return 3;
         int ix = rankIndex(playerRank(p.getUniqueId()));
-        return ix < 0 ? RANKS.length + 2 : RANKS.length + 1 - ix;
+        return ix < 0 ? 20 : 10 + (RANKS.length - 1 - Math.min(ix, RANKS.length - 1));
     }
 
     private void applyRank(Player p) {
@@ -535,8 +559,9 @@ public final class AllianceCore extends JavaPlugin implements Listener {
 
                 String rank = playerRank(target.getUniqueId());
                 int ix = rankIndex(rank);
-                sender.sendMessage("§6§lДОНАТ §8» §f" + target.getName()
-                        + " §7— " + (ix < 0 ? "§7Без ранга" : gradientRank(ix)));
+                String staff = staffRank(target.getUniqueId());
+                String shown = !staff.isEmpty() ? staff : (ix < 0 ? "Без ранга" : rank);
+                sender.sendMessage("§6§lСТАТУС §8» §f" + target.getName() + " §7— " + shown);
                 return true;
             }
 
@@ -670,6 +695,79 @@ public final class AllianceCore extends JavaPlugin implements Listener {
             }
             return true;
         }
+        if (name.equals("staff")) {
+            if (!(sender instanceof Player owner) || !OWNER_UUID.equals(owner.getUniqueId())) {
+                sender.sendMessage("§cТолько владелец сервера может выдавать и снимать staff-ранги.");
+                return true;
+            }
+            if (args.length == 0) {
+                owner.sendMessage("§e/staff set <игрок> <moder|st.moder>");
+                owner.sendMessage("§e/staff remove <игрок>");
+                return true;
+            }
+
+            String action = args[0].toLowerCase(Locale.ROOT);
+            if (action.equals("set") && args.length == 3) {
+                Player target = Bukkit.getPlayerExact(args[1]);
+                if (target == null) {
+                    owner.sendMessage("§cИгрок должен быть онлайн.");
+                    return true;
+                }
+                if (OWNER_UUID.equals(target.getUniqueId())) {
+                    owner.sendMessage("§cOWNER нельзя заменить staff-рангом.");
+                    return true;
+                }
+
+                String requested = args[2].toLowerCase(Locale.ROOT).replace(".", "").replace("_", "");
+                String staffRank;
+                if (requested.equals("moder") || requested.equals("moderator")) {
+                    staffRank = "MODER";
+                } else if (requested.equals("stmoder") || requested.equals("senior") || requested.equals("seniormoder")) {
+                    staffRank = "ST_MODER";
+                } else {
+                    owner.sendMessage("§cДоступно: moder или st.moder.");
+                    return true;
+                }
+
+                getConfig().set("staff.ranks." + target.getUniqueId(), staffRank);
+                saveConfig();
+                applyRank(target);
+                if (tabManager != null) tabManager.updateAll();
+
+                String display = staffRank.equals("ST_MODER") ? "§6§lST.MODER" : "§a§lMODER";
+                owner.sendMessage("§aИгроку §f" + target.getName() + " §aвыдан статус " + display + "§a.");
+                target.sendMessage("§6§lSTAFF §8» §aТебе выдан статус " + display + "§a.");
+                Bukkit.broadcastMessage("§8[§bSTAFF§8] §f" + target.getName() + " §aполучил статус " + display + "§a!");
+                return true;
+            }
+
+            if (action.equals("remove") && args.length == 2) {
+                Player target = Bukkit.getPlayerExact(args[1]);
+                if (target == null) {
+                    owner.sendMessage("§cИгрок должен быть онлайн.");
+                    return true;
+                }
+                if (OWNER_UUID.equals(target.getUniqueId())) {
+                    owner.sendMessage("§cТвой персональный OWNER-статус нельзя снять.");
+                    return true;
+                }
+
+                getConfig().set("staff.ranks." + target.getUniqueId(), null);
+                saveConfig();
+                applyRank(target);
+                if (tabManager != null) tabManager.updateAll();
+
+                owner.sendMessage("§aStaff-статус игрока §f" + target.getName() + " §aснят.");
+                target.sendMessage("§eТвой staff-статус был снят.");
+                Bukkit.broadcastMessage("§8[§bSTAFF§8] §fС игрока " + target.getName() + " §eснят staff-статус.");
+                return true;
+            }
+
+            owner.sendMessage("§e/staff set <игрок> <moder|st.moder>");
+            owner.sendMessage("§e/staff remove <игрок>");
+            return true;
+        }
+
         if(name.equals("dynamitg")){if(!(sender instanceof Player p)){sender.sendMessage("Эту команду может выполнить только игрок.");return true;}ItemStack item=new ItemStack(Material.TNT,1);ItemMeta meta=item.getItemMeta();meta.setDisplayName("§c§lДинамит Г");meta.setLore(List.of("§7Особый динамит AllianceCore","§eПоставь, чтобы активировать"));meta.getPersistentDataContainer().set(new NamespacedKey(this,"dynamit_g"),PersistentDataType.BYTE,(byte)1);item.setItemMeta(meta);Map<Integer,ItemStack> leftovers=p.getInventory().addItem(item);leftovers.values().forEach(stack->p.getWorld().dropItemNaturally(p.getLocation(),stack));p.sendMessage("§aТы получил §c§lДинамит Г§a!");return true;}
         if(name.equals("setspawn")){if(!(sender instanceof Player p)){sender.sendMessage("Только игрок.");return true;}if(!p.hasPermission("alliancecore.setspawn")){p.sendMessage("§cНедостаточно прав.");return true;}saveLocation("spawn",p.getLocation());p.sendMessage("§aСпавн сервера установлен!");return true;}
         if(name.equals("spawn")){if(!(sender instanceof Player p)){sender.sendMessage("Только игрок.");return true;}Location loc=loadLocation("spawn");if(loc==null){p.sendMessage("§cСпавн не установлен.");return true;}p.teleport(loc);p.sendMessage("§aТы телепортирован на спавн.");return true;}
