@@ -772,25 +772,35 @@ public final class AllianceCore extends JavaPlugin implements Listener {
             if(args[0].equalsIgnoreCase("top")){sender.sendMessage("§d§lТоп Кристаллов:");Bukkit.getOnlinePlayers().stream().sorted(Comparator.comparingLong((Player x)->shopCrystals(x.getUniqueId())).reversed()).limit(10).forEach(x->sender.sendMessage("§e"+x.getName()+" §7— §b"+shopCrystals(x.getUniqueId())));return true;}
             if(args[0].equalsIgnoreCase("pay")&&sender instanceof Player p&&args.length==3){Player t=Bukkit.getPlayerExact(args[1]);long n;try{n=Long.parseLong(args[2]);}catch(Exception ex){p.sendMessage("§cУкажи целое число.");return true;}if(t==null||t.equals(p)||n<=0||!takeCrystals(p,n)){p.sendMessage("§cПеревод доступен только из игровых кристаллов. Игрок недоступен или недостаточно средств.");return true;}addCrystals(t.getUniqueId(),n);p.sendMessage("§aПереведено §b"+n+" Кристаллов");t.sendMessage("§aПолучено §b"+n+" Кристаллов §aот §f"+p.getName());return true;}
             if(args[0].equalsIgnoreCase("give")&&sender.hasPermission("alliancecore.crystals.admin")&&args.length==3){Player t=Bukkit.getPlayerExact(args[1]);long n;try{n=Long.parseLong(args[2]);}catch(Exception ex){sender.sendMessage("Неверная сумма.");return true;}if(t==null||n<=0){sender.sendMessage("Игрок онлайн и сумма > 0 обязательны.");return true;}addCrystals(t.getUniqueId(),n);sender.sendMessage("Выдано.");t.sendMessage("§d✦ Администратор начислил тебе §b"+n+" Кристаллов!");return true;}
-            if(args[0].equalsIgnoreCase("store-give")&&!(sender instanceof Player)&&args.length==4){
+            if(args[0].equalsIgnoreCase("store-give")&&!(sender instanceof Player)&&args.length==5){
                 String username=args[1];
                 long amount;
-                try { amount=Long.parseLong(args[2]); } catch (NumberFormatException ex) { sender.sendMessage("[AllianceCore] Invalid Tebex crystal amount."); return true; }
-                String transaction=args[3];
-                if(username.length()<3||username.length()>16||!username.matches("[A-Za-z0-9_]+")||amount<=0||amount>1000000000L||!transaction.matches("[A-Za-z0-9_-]{1,128}")){
+                long quantity;
+                try {
+                    amount=Long.parseLong(args[2]);
+                    quantity=Long.parseLong(args[3]);
+                } catch (NumberFormatException ex) {
+                    sender.sendMessage("[AllianceCore] Invalid Tebex crystal amount or quantity.");
+                    return true;
+                }
+                String transaction=args[4];
+                if(username.length()<3||username.length()>16||!username.matches("[A-Za-z0-9_]+")
+                        ||amount<=0||amount>1000000000L||quantity<=0||quantity>1000
+                        ||amount>1000000000L/quantity||!transaction.matches("[A-Za-z0-9_-]{1,128}")){
                     sender.sendMessage("[AllianceCore] Invalid Tebex crystal grant arguments.");
                     return true;
                 }
-                if(!grantPurchasedCrystals(username,amount,transaction)){
-                    sender.sendMessage("[AllianceCore] Tebex transaction was already processed or grant data was invalid: "+transaction);
+                long total=amount*quantity;
+                if(!grantPurchasedCrystals(username,total,transaction)){
+                    sender.sendMessage("[AllianceCore] Tebex package delivery was already processed or grant data was invalid: "+transaction);
                     return true;
                 }
                 sender.sendMessage("[AllianceCore] Accepted Tebex order "+transaction+" for "+username
-                        + ". Crystals were credited or queued for the next login.");
+                        + ": "+total+" purchased crystals credited or queued for the next login.");
                 return true;
             }
             sender.sendMessage("§e/crystals [top|pay игрок сумма|give игрок сумма]");
-            sender.sendMessage("§7Tebex console delivery: /crystals store-give <ник> <количество> <transaction>");
+            sender.sendMessage("§7Tebex package command: /crystals store-give <ник> <кристаллы> <количество> <transaction-packageId>");
             return true;
         }
         if(name.equals("crystalcase")){if(!(sender instanceof Player p)){sender.sendMessage("Только игрок.");return true;}openCrystalCase(p);return true;}
