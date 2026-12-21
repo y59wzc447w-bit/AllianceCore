@@ -61,6 +61,7 @@ public final class AllianceCore extends JavaPlugin implements Listener {
         }
         getLogger().info("AllianceCore v" + getPluginMeta().getVersion() + " enabled.");
         if (economy == null) getLogger().warning("Vault economy not found. Auction House transactions are disabled.");
+        new AllianceCoreUpdater(this).checkForUpdates();
     }
     private void migrateLegacyTabConfig() {
         List<String> oldHeader = getConfig().getStringList("tab.header");
