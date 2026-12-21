@@ -18,3 +18,9 @@ tab:
 # Resource pack offered to players on join (hosted by the latest GitHub Release)
 resource-pack:
   url: "https://github.com/y59wzc447w-bit/AllianceCore/releases/latest/download/HolyFake-ResourcePack.zip"
+
+# Download the newest stable AllianceCore release from GitHub.
+# Paper installs the downloaded JAR on the next server restart.
+updates:
+  enabled: true
+  check-on-startup: true
