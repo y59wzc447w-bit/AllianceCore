@@ -1,5 +1,13 @@
 package ru.alliance.trapki;
 
+import com.sk89q.worldedit.bukkit.BukkitAdapter;
+import com.sk89q.worldedit.extent.clipboard.Clipboard;
+import com.sk89q.worldedit.extent.clipboard.io.ClipboardFormat;
+import com.sk89q.worldedit.extent.clipboard.io.ClipboardFormats;
+import com.sk89q.worldedit.extent.clipboard.io.ClipboardReader;
+import com.sk89q.worldedit.math.BlockVector3;
+import com.sk89q.worldedit.regions.Region;
+
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.format.NamedTextColor;
 import net.kyori.adventure.text.format.TextDecoration;
@@ -11,6 +19,7 @@ import org.bukkit.World;
 import org.bukkit.block.Block;
 import org.bukkit.block.BlockState;
 import org.bukkit.block.TileState;
+import org.bukkit.block.data.BlockData;
 import org.bukkit.command.Command;
 import org.bukkit.command.CommandExecutor;
 import org.bukkit.command.CommandSender;
@@ -27,6 +36,9 @@ import org.bukkit.inventory.meta.ItemMeta;
 import org.bukkit.persistence.PersistentDataType;
 import org.bukkit.plugin.java.JavaPlugin;
 
+import java.io.File;
+import java.io.FileInputStream;
+import java.io.IOException;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -41,11 +53,17 @@ public final class TrapkiPlugin extends JavaPlugin implements Listener, CommandE
     private final Map<UUID, Long> cooldowns = new HashMap<>();
     private final Set<Trap> activeTraps = new HashSet<>();
     private org.bukkit.NamespacedKey trapItemKey;
+    private Clipboard trapClipboard;
 
     @Override
     public void onEnable() {
         saveDefaultConfig();
         trapItemKey = new org.bukkit.NamespacedKey(this, "trapki_item");
+
+        if (!loadSchematic()) {
+            getServer().getPluginManager().disablePlugin(this);
+            return;
+        }
 
         Bukkit.getPluginManager().registerEvents(this, this);
         if (getCommand("trapki") != null) {
@@ -121,106 +139,125 @@ public final class TrapkiPlugin extends JavaPlugin implements Listener, CommandE
         shooter.sendMessage(ChatColor.translateAlternateColorCodes('&', activationMessage));
     }
 
+    private boolean loadSchematic() {
+        String schematicName = getConfig().getString("schematic-file", "trapki.schem");
+        if (schematicName == null || schematicName.isBlank()
+                || schematicName.contains("/") || schematicName.contains("\\")) {
+            schematicName = "trapki.schem";
+        }
+
+        File schematicFile = new File(getDataFolder(), schematicName);
+        if (!schematicFile.isFile()) {
+            try {
+                saveResource(schematicName, false);
+            } catch (IllegalArgumentException exception) {
+                getLogger().severe("Schematic resource '" + schematicName + "' is missing from the plugin JAR.");
+                return false;
+            }
+        }
+
+        ClipboardFormat format = ClipboardFormats.findByFile(schematicFile);
+        if (format == null) {
+            getLogger().severe("Unsupported or invalid schematic file: " + schematicFile.getAbsolutePath());
+            return false;
+        }
+
+        try (ClipboardReader reader = format.getReader(new FileInputStream(schematicFile))) {
+            Clipboard loaded = reader.read();
+            Region region = loaded.getRegion();
+            int width = region.getWidth();
+            int height = region.getHeight();
+            int length = region.getLength();
+
+            if (width < 1 || height < 1 || length < 1
+                    || width > 32 || height > 32 || length > 32) {
+                getLogger().severe("Schematic dimensions are outside the allowed 1..32 range: "
+                        + width + "x" + height + "x" + length);
+                return false;
+            }
+
+            trapClipboard = loaded;
+            getLogger().info("Loaded trapki.schem (" + width + "x" + height + "x" + length + ").");
+            return true;
+        } catch (IOException | RuntimeException exception) {
+            getLogger().severe("Could not read trapki schematic: " + exception.getMessage());
+            return false;
+        }
+    }
+
     private boolean createTrap(Player target) {
+        Clipboard clipboard = trapClipboard;
+        if (clipboard == null) return false;
+
         Location targetLocation = target.getLocation();
         World world = target.getWorld();
-        int centerX = targetLocation.getBlockX();
-        int centerY = targetLocation.getBlockY();
-        int centerZ = targetLocation.getBlockZ();
-        int radius = Math.max(2, Math.min(4, getConfig().getInt("size-radius", 2)));
-        int bottomY = centerY - 1;
-        int topY = centerY + 3;
 
-        if (bottomY < world.getMinHeight() || topY >= world.getMaxHeight()) return false;
+        Region region = clipboard.getRegion();
+        BlockVector3 sourceMin = region.getMinimumPoint();
+        int width = region.getWidth();
+        int height = region.getHeight();
+        int length = region.getLength();
 
-        Trap candidate = new Trap(world, centerX - radius, bottomY, centerZ - radius,
-                centerX + radius, topY, centerZ + radius);
+        // Center the schematic horizontally on the player. In this schematic,
+        // the built platform is two blocks above the selection's lower Y layer.
+        int baseX = targetLocation.getBlockX() - width / 2;
+        int baseY = targetLocation.getBlockY()
+                - getConfig().getInt("schematic-platform-y-offset", 2);
+        int baseZ = targetLocation.getBlockZ() - length / 2;
+        int maxX = baseX + width - 1;
+        int maxY = baseY + height - 1;
+        int maxZ = baseZ + length - 1;
 
+        if (baseY < world.getMinHeight() || maxY >= world.getMaxHeight()) return false;
+
+        Trap candidate = new Trap(world, baseX, baseY, baseZ, maxX, maxY, maxZ);
         for (Trap active : activeTraps) {
             if (candidate.overlaps(active)) return false;
         }
 
-        Material floorMaterial = configuredBlock("floor-material", "SMOOTH_SANDSTONE");
-        Material wallMaterial = configuredBlock("wall-material", "TERRACOTTA");
-        Material pillarMaterial = configuredBlock("pillar-material", "BIRCH_PLANKS");
-        Material trimMaterial = configuredBlock("trim-material", "SMOOTH_SANDSTONE");
-        Material roofMaterial = configuredBlock("roof-material", "RED_TERRACOTTA");
-        Material roofCenterMaterial = configuredBlock("roof-center-material", "BIRCH_PLANKS");
-
         boolean replaceExisting = getConfig().getBoolean("replace-existing-blocks", true);
-        boolean clearInterior = getConfig().getBoolean("clear-interior", true);
-        boolean escapeHoles = getConfig().getBoolean("escape-holes", true);
         Set<Material> protectedMaterials = getProtectedMaterials();
-        List<BlockChange> houseBlocks = new ArrayList<>();
+        List<BlockChange> schematicBlocks = new ArrayList<>();
 
-        // Construct a small house around the player:
-        // sandstone foundation, terracotta walls, birch corner posts and a
-        // red terracotta roof with a birch-plank center.
-        for (int x = candidate.minX; x <= candidate.maxX; x++) {
-            for (int y = candidate.minY; y <= candidate.maxY; y++) {
-                for (int z = candidate.minZ; z <= candidate.maxZ; z++) {
-                    boolean sideWall = x == candidate.minX || x == candidate.maxX
-                            || z == candidate.minZ || z == candidate.maxZ;
-                    boolean corner = (x == candidate.minX || x == candidate.maxX)
-                            && (z == candidate.minZ || z == candidate.maxZ);
+        // Preflight the complete schematic volume before changing anything.
+        // This prevents a failed paste from partially damaging a build.
+        for (int dy = 0; dy < height; dy++) {
+            for (int dz = 0; dz < length; dz++) {
+                for (int dx = 0; dx < width; dx++) {
+                    BlockVector3 sourcePoint = sourceMin.add(dx, dy, dz);
+                    BlockData replacement = BukkitAdapter.adapt(clipboard.getBlock(sourcePoint));
+                    Block block = world.getBlockAt(baseX + dx, baseY + dy, baseZ + dz);
+                    BlockState originalState = block.getState();
 
-                    Material replacement = null;
-
-                    if (y == candidate.minY) {
-                        replacement = floorMaterial;
-                    } else if (y == candidate.maxY) {
-                        replacement = (x == candidate.minX || x == candidate.maxX
-                                || z == candidate.minZ || z == candidate.maxZ)
-                                ? roofMaterial : roofCenterMaterial;
-                    } else if (sideWall) {
-                        if (escapeHoles && isExitOpening(candidate, x, y, z)) {
-                            continue;
-                        }
-
-                        if (corner) {
-                            replacement = pillarMaterial;
-                        } else if (y == candidate.minY + 1 || y == candidate.maxY - 1) {
-                            replacement = trimMaterial;
-                        } else {
-                            replacement = wallMaterial;
-                        }
-                    } else if (clearInterior) {
-                        replacement = Material.AIR;
+                    if (originalState instanceof TileState || protectedMaterials.contains(block.getType())) {
+                        return false;
                     }
 
-                    if (replacement == null) continue;
-
-                    Block block = world.getBlockAt(x, y, z);
-                    BlockState oldState = block.getState();
-
-                    // Never overwrite block entities or protected blocks.
-                    if (oldState instanceof TileState || protectedMaterials.contains(block.getType())) {
-                        continue;
+                    if (!replaceExisting && !replacement.getMaterial().isAir()
+                            && !block.getType().isAir() && !block.isPassable()
+                            && !block.getBlockData().getAsString().equals(replacement.getAsString())) {
+                        return false;
                     }
 
-                    if (!replaceExisting && !block.getType().isAir() && !block.isPassable()) {
-                        continue;
-                    }
-
-                    if (block.getType() != replacement) {
-                        houseBlocks.add(new BlockChange(block, replacement));
+                    if (!block.getBlockData().getAsString().equals(replacement.getAsString())) {
+                        schematicBlocks.add(new BlockChange(block, originalState, replacement));
                     }
                 }
             }
         }
 
-        if (houseBlocks.isEmpty()) return false;
+        if (schematicBlocks.isEmpty()) return false;
 
         Trap trap = candidate;
         try {
-            for (BlockChange change : houseBlocks) {
-                BlockState oldState = change.block.getState();
-                trap.savedBlocks.add(new SavedBlock(oldState, change.replacement));
-                change.block.setType(change.replacement, false);
+            for (BlockChange change : schematicBlocks) {
+                change.block.setBlockData(change.replacement, false);
+                String placedBlockData = change.block.getBlockData().getAsString();
+                trap.savedBlocks.add(new SavedBlock(change.originalState, placedBlockData));
             }
         } catch (RuntimeException exception) {
             restoreTrap(trap);
-            getLogger().warning("Could not finish placing a trap house: " + exception.getMessage());
+            getLogger().warning("Could not finish placing schematic trap: " + exception.getMessage());
             return false;
         }
 
@@ -228,27 +265,6 @@ public final class TrapkiPlugin extends JavaPlugin implements Listener, CommandE
         long durationSeconds = Math.max(1, Math.min(120, getConfig().getLong("duration-seconds", 20)));
         Bukkit.getScheduler().runTaskLater(this, () -> restoreTrap(trap), durationSeconds * 20L);
         return true;
-    }
-
-    private Material configuredBlock(String path, String fallback) {
-        Material material = Material.matchMaterial(getConfig().getString(path, fallback));
-        if (material == null || !material.isBlock() || !material.isSolid()) {
-            material = Material.matchMaterial(fallback);
-        }
-        return material == null ? Material.STONE : material;
-    }
-
-    private boolean isExitOpening(Trap trap, int x, int y, int z) {
-        int doorBottom = trap.minY + 1;
-        int doorTop = trap.minY + 2;
-        if (y != doorBottom && y != doorTop) return false;
-
-        int centerX = (trap.minX + trap.maxX) / 2;
-        int centerZ = (trap.minZ + trap.maxZ) / 2;
-
-        boolean northOrSouthWall = (z == trap.minZ || z == trap.maxZ) && x == centerX;
-        boolean eastOrWestWall = (x == trap.minX || x == trap.maxX) && z == centerZ;
-        return northOrSouthWall || eastOrWestWall;
     }
 
     private Set<Material> getProtectedMaterials() {
@@ -272,7 +288,7 @@ public final class TrapkiPlugin extends JavaPlugin implements Listener, CommandE
             SavedBlock saved = trap.savedBlocks.get(i);
             Block block = saved.originalState.getBlock();
             // Do not overwrite a block that a player has changed since the trap appeared.
-            if (block.getType() == saved.placedMaterial) {
+            if (block.getBlockData().getAsString().equals(saved.placedBlockData)) {
                 saved.originalState.update(true, false);
             }
         }
@@ -375,6 +391,10 @@ public final class TrapkiPlugin extends JavaPlugin implements Listener, CommandE
                 return true;
             }
             reloadConfig();
+            if (!loadSchematic()) {
+                sender.sendMessage(ChatColor.RED + "Не удалось загрузить trapki.schem. Подробности в консоли.");
+                return true;
+            }
             send(sender, "messages.reloaded");
             return true;
         }
@@ -428,21 +448,23 @@ public final class TrapkiPlugin extends JavaPlugin implements Listener, CommandE
 
     private static final class BlockChange {
         private final Block block;
-        private final Material replacement;
+        private final BlockState originalState;
+        private final BlockData replacement;
 
-        private BlockChange(Block block, Material replacement) {
+        private BlockChange(Block block, BlockState originalState, BlockData replacement) {
             this.block = block;
+            this.originalState = originalState;
             this.replacement = replacement;
         }
     }
 
     private static final class SavedBlock {
         private final BlockState originalState;
-        private final Material placedMaterial;
+        private final String placedBlockData;
 
-        private SavedBlock(BlockState originalState, Material placedMaterial) {
+        private SavedBlock(BlockState originalState, String placedBlockData) {
             this.originalState = originalState;
-            this.placedMaterial = placedMaterial;
+            this.placedBlockData = placedBlockData;
         }
     }
 }
