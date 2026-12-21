@@ -192,7 +192,7 @@ public final class AllianceCore extends JavaPlugin implements Listener {
     }
     public int rankTabOrder(Player p){int ix=rankIndex(playerRank(p.getUniqueId()));return ix<0?RANKS.length:RANKS.length-1-ix;}
     private void applyRank(Player p){String prefix=playerTitle(p)+rankPrefix(p);p.setDisplayName(prefix+p.getName());}
-    private void openDonateShop(Player p){DonateHolder h=new DonateHolder();Inventory inv=Bukkit.createInventory(h,27,"§8✦ §6Донат-магазин §8✦");h.inventory=inv;for(int i=0;i<RANKS.length;i++){Material mat=switch(i){case 0->Material.COPPER_INGOT;case 1->Material.IRON_INGOT;case 2->Material.GOLD_INGOT;case 3->Material.DIAMOND;case 4->Material.AMETHYST_SHARD;default->Material.NETHER_STAR;};ItemStack it=new ItemStack(mat);ItemMeta m=it.getItemMeta();m.setDisplayName(RANK_COLORS[i]+"§l"+RANKS[i]);String current=playerRank(p.getUniqueId());int currentIx=rankIndex(current);List<String> lore=new ArrayList<>(List.of("§7Цена: §b"+RANK_PRICES[i]+" Криссталлов","§7Твой баланс: §b"+crystals(p.getUniqueId()),"§7Текущий ранг: §f"+(currentIx<0?"Без ранга":RANKS[currentIx]),"","§eНажми для покупки"));if(i==0)lore.add("§7+1 дополнительный дом");if(i==1)lore.add("§7+2 дополнительных дома");if(i==2)lore.add("§7+4 дополнительных дома");if(i==3)lore.add("§7+6 дополнительных домов");if(i==4)lore.add("§7+10 дополнительных домов");if(i==5)lore.add("§7Особый титул Alliance");m.setLore(lore);it.setItemMeta(m);inv.setItem(new int[]{10,11,12,13,14,15}[i],it);}ItemStack balance=new ItemStack(Material.PRISMARINE_CRYSTALS);ItemMeta bm=balance.getItemMeta();bm.setDisplayName("§bКриссталлы: §f"+crystals(p.getUniqueId()));bm.setLore(List.of("§7Получить баланс: /crystals","§7Кейс: /crystalcase"));balance.setItemMeta(bm);inv.setItem(22,balance);p.openInventory(inv);}
+    private void openDonateShop(Player p){DonateHolder h=new DonateHolder();Inventory inv=Bukkit.createInventory(h,27,"§8✦ §6Донат-магазин §8✦");h.inventory=inv;for(int i=0;i<RANKS.length;i++){Material mat=switch(i){case 0->Material.COPPER_INGOT;case 1->Material.IRON_INGOT;case 2->Material.GOLD_INGOT;case 3->Material.DIAMOND;case 4->Material.AMETHYST_SHARD;default->Material.NETHER_STAR;};ItemStack it=new ItemStack(mat);ItemMeta m=it.getItemMeta();m.setDisplayName(RANK_COLORS[i]+"§l"+RANKS[i]);String current=playerRank(p.getUniqueId());int currentIx=rankIndex(current);List<String> lore=new ArrayList<>(List.of("§7Цена: §b"+RANK_PRICES[i]+" Криссталлов","§7Твой баланс: §b"+crystals(p.getUniqueId()),"§7Текущий ранг: §f"+(currentIx<0?"Без ранга":RANKS[currentIx]),"","§eНажми для покупки"));lore.add("§7Цветной префикс в TAB");lore.add("§7Повышенное место в списке игроков");if(i==5)lore.add("§7Особый статус Alliance");m.setLore(lore);it.setItemMeta(m);inv.setItem(new int[]{10,11,12,13,14,15}[i],it);}ItemStack balance=new ItemStack(Material.PRISMARINE_CRYSTALS);ItemMeta bm=balance.getItemMeta();bm.setDisplayName("§bКриссталлы: §f"+crystals(p.getUniqueId()));bm.setLore(List.of("§7Получить баланс: /crystals","§7Кейс: /crystalcase"));balance.setItemMeta(bm);inv.setItem(22,balance);p.openInventory(inv);}
     private void buyRank(Player p,int index){String current=playerRank(p.getUniqueId());int old=rankIndex(current);if(index<=old){p.sendMessage("§cУ тебя уже этот ранг или выше.");return;}int price=RANK_PRICES[index];if(!takeCrystals(p,price)){p.sendMessage("§cНе хватает Криссталлов. Нужно: §b"+price);return;}getConfig().set("donate.ranks."+p.getUniqueId(),RANKS[index]);saveConfig();applyRank(p);if(tabManager!=null)tabManager.updateAll();p.sendMessage("§aТы приобрёл ранг "+RANK_COLORS[index]+RANKS[index]+"§a!");Bukkit.broadcastMessage("§8[§6ДОНАТ§8] §e"+p.getName()+" §fприобрёл ранг "+RANK_COLORS[index]+RANKS[index]+"§f!");}
     private static final class DonateHolder implements InventoryHolder{Inventory inventory;public Inventory getInventory(){return inventory;}}
     private static final class TitleHolder implements InventoryHolder { Inventory inventory; public Inventory getInventory(){return inventory;} }
@@ -374,7 +374,95 @@ public final class AllianceCore extends JavaPlugin implements Listener {
         }
         if(name.equals("crystalcase")){if(!(sender instanceof Player p)){sender.sendMessage("Только игрок.");return true;}openCrystalCase(p);return true;}
         if(name.equals("titlecase")){if(!(sender instanceof Player p)){sender.sendMessage("Только игрок.");return true;}openTitleCase(p);return true;}
-        if(name.equals("donate")){if(!(sender instanceof Player p)){sender.sendMessage("Только игрок.");return true;}openDonateShop(p);return true;}
+        if(name.equals("donate")) {
+            if(args.length == 0 || args[0].equalsIgnoreCase("shop")) {
+                if(!(sender instanceof Player p)) {
+                    sender.sendMessage("Магазин доната доступен только игроку.");
+                    return true;
+                }
+                openDonateShop(p);
+                return true;
+            }
+
+            if(args[0].equalsIgnoreCase("info")) {
+                Player target;
+                if(args.length >= 2) target = Bukkit.getPlayerExact(args[1]);
+                else target = sender instanceof Player p ? p : null;
+
+                if(target == null) {
+                    sender.sendMessage("§cИгрок не найден. Используй /donate info <игрок>.");
+                    return true;
+                }
+
+                String rank = playerRank(target.getUniqueId());
+                int ix = rankIndex(rank);
+                sender.sendMessage("§6§lДОНАТ §8» §f" + target.getName()
+                        + " §7— " + (ix < 0 ? "§7Без ранга" : gradientRank(ix)));
+                return true;
+            }
+
+            if(args[0].equalsIgnoreCase("set") || args[0].equalsIgnoreCase("give")) {
+                if(!sender.hasPermission("alliancecore.donate.admin")) {
+                    sender.sendMessage("§cНедостаточно прав. Требуется alliancecore.donate.admin.");
+                    return true;
+                }
+                if(args.length != 3) {
+                    sender.sendMessage("§e/donate set <игрок> <Bronze|Silver|Gold|Diamond|Mystic|Alliance>");
+                    return true;
+                }
+
+                Player target = Bukkit.getPlayerExact(args[1]);
+                if(target == null) {
+                    sender.sendMessage("§cИгрок должен быть онлайн.");
+                    return true;
+                }
+
+                int ix = rankIndex(args[2]);
+                if(ix < 0) {
+                    sender.sendMessage("§cНеизвестный ранг. Доступно: Bronze, Silver, Gold, Diamond, Mystic, Alliance.");
+                    return true;
+                }
+
+                getConfig().set("donate.ranks." + target.getUniqueId(), RANKS[ix]);
+                saveConfig();
+                applyRank(target);
+                if(tabManager != null) tabManager.updateAll();
+
+                sender.sendMessage("§aИгроку §f" + target.getName() + " §aвыдан ранг " + gradientRank(ix) + "§a.");
+                target.sendMessage("§6§lДОНАТ §8» §aТебе выдан ранг " + gradientRank(ix) + "§a!");
+                Bukkit.broadcastMessage("§8[§6ДОНАТ§8] §f" + target.getName() + " §aполучил ранг " + gradientRank(ix) + "§a!");
+                return true;
+            }
+
+            if(args[0].equalsIgnoreCase("remove")) {
+                if(!sender.hasPermission("alliancecore.donate.admin")) {
+                    sender.sendMessage("§cНедостаточно прав. Требуется alliancecore.donate.admin.");
+                    return true;
+                }
+                if(args.length != 2) {
+                    sender.sendMessage("§e/donate remove <игрок>");
+                    return true;
+                }
+
+                Player target = Bukkit.getPlayerExact(args[1]);
+                if(target == null) {
+                    sender.sendMessage("§cИгрок должен быть онлайн.");
+                    return true;
+                }
+
+                getConfig().set("donate.ranks." + target.getUniqueId(), null);
+                saveConfig();
+                applyRank(target);
+                if(tabManager != null) tabManager.updateAll();
+
+                sender.sendMessage("§aДонат-ранг игрока §f" + target.getName() + " §aудалён.");
+                target.sendMessage("§eТвой донат-ранг был снят.");
+                return true;
+            }
+
+            sender.sendMessage("§e/donate — магазин | /donate info [игрок] | /donate set <игрок> <ранг> | /donate remove <игрок>");
+            return true;
+        }
         if(name.equals("dynamitg")){if(!(sender instanceof Player p)){sender.sendMessage("Эту команду может выполнить только игрок.");return true;}ItemStack item=new ItemStack(Material.TNT,1);ItemMeta meta=item.getItemMeta();meta.setDisplayName("§c§lДинамит Г");meta.setLore(List.of("§7Особый динамит AllianceCore","§eПоставь, чтобы активировать"));meta.getPersistentDataContainer().set(new NamespacedKey(this,"dynamit_g"),PersistentDataType.BYTE,(byte)1);item.setItemMeta(meta);Map<Integer,ItemStack> leftovers=p.getInventory().addItem(item);leftovers.values().forEach(stack->p.getWorld().dropItemNaturally(p.getLocation(),stack));p.sendMessage("§aТы получил §c§lДинамит Г§a!");return true;}
         if(name.equals("setspawn")){if(!(sender instanceof Player p)){sender.sendMessage("Только игрок.");return true;}if(!p.hasPermission("alliancecore.setspawn")){p.sendMessage("§cНедостаточно прав.");return true;}saveLocation("spawn",p.getLocation());p.sendMessage("§aСпавн сервера установлен!");return true;}
         if(name.equals("spawn")){if(!(sender instanceof Player p)){sender.sendMessage("Только игрок.");return true;}Location loc=loadLocation("spawn");if(loc==null){p.sendMessage("§cСпавн не установлен.");return true;}p.teleport(loc);p.sendMessage("§aТы телепортирован на спавн.");return true;}
