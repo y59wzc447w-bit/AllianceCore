@@ -29,6 +29,12 @@ import org.bukkit.event.EventHandler;
 import org.bukkit.event.EventPriority;
 import org.bukkit.event.Listener;
 import org.bukkit.event.block.Action;
+import org.bukkit.event.block.BlockBreakEvent;
+import org.bukkit.event.block.BlockBurnEvent;
+import org.bukkit.event.block.BlockExplodeEvent;
+import org.bukkit.event.block.BlockPistonExtendEvent;
+import org.bukkit.event.block.BlockPistonRetractEvent;
+import org.bukkit.event.entity.EntityExplodeEvent;
 import org.bukkit.event.player.PlayerInteractEvent;
 import org.bukkit.inventory.EquipmentSlot;
 import org.bukkit.inventory.ItemStack;
@@ -84,6 +90,72 @@ public final class TrapkiPlugin extends JavaPlugin implements Listener, CommandE
         cooldowns.clear();
     }
 
+    /**
+     * Protect the temporary schematic while it is active.
+     * The protection is removed automatically when the structure is restored.
+     */
+    @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
+    public void onTrapBlockBreak(BlockBreakEvent event) {
+        if (!getConfig().getBoolean("protect-house", true)) return;
+        if (!isInsideActiveTrap(event.getBlock())) return;
+
+        event.setCancelled(true);
+        event.getPlayer().sendActionBar(Component.text(
+                getConfig().getString("messages.house-protected", "Домик трапки защищён!"),
+                NamedTextColor.RED
+        ));
+    }
+
+    @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
+    public void onTrapBlockBurn(BlockBurnEvent event) {
+        if (getConfig().getBoolean("protect-house", true)
+                && isInsideActiveTrap(event.getBlock())) {
+            event.setCancelled(true);
+        }
+    }
+
+    @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
+    public void onTrapEntityExplosion(EntityExplodeEvent event) {
+        if (!getConfig().getBoolean("protect-house", true)) return;
+        event.blockList().removeIf(this::isInsideActiveTrap);
+    }
+
+    @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
+    public void onTrapBlockExplosion(BlockExplodeEvent event) {
+        if (!getConfig().getBoolean("protect-house", true)) return;
+        event.blockList().removeIf(this::isInsideActiveTrap);
+    }
+
+    @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
+    public void onTrapPistonExtend(BlockPistonExtendEvent event) {
+        if (!getConfig().getBoolean("protect-house", true)) return;
+        if (event.getBlocks().stream().anyMatch(block ->
+                isInsideActiveTrap(block) || isInsideActiveTrap(block.getRelative(event.getDirection())))) {
+            event.setCancelled(true);
+        }
+    }
+
+    @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
+    public void onTrapPistonRetract(BlockPistonRetractEvent event) {
+        if (!getConfig().getBoolean("protect-house", true)) return;
+        if (event.getBlocks().stream().anyMatch(block ->
+                isInsideActiveTrap(block) || isInsideActiveTrap(block.getRelative(event.getDirection())))) {
+            event.setCancelled(true);
+        }
+    }
+
+    private boolean isInsideActiveTrap(Block block) {
+        for (Trap trap : activeTraps) {
+            if (trap.world.getUID().equals(block.getWorld().getUID())
+                    && block.getX() >= trap.minX && block.getX() <= trap.maxX
+                    && block.getY() >= trap.minY && block.getY() <= trap.maxY
+                    && block.getZ() >= trap.minZ && block.getZ() <= trap.maxZ) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
     public void onPlayerUseTrapki(PlayerInteractEvent event) {
         if (event.getHand() != EquipmentSlot.HAND) return;
@@ -131,9 +203,7 @@ public final class TrapkiPlugin extends JavaPlugin implements Listener, CommandE
         }
 
         cooldowns.put(shooter.getUniqueId(), now + cooldownMillis);
-        if (getConfig().getBoolean("consume-on-use", false)) {
-            consumeOne(shooter);
-        }
+        consumeOne(shooter);
         String activationMessage = getConfig().getString(
                 "messages.self-activated",
                 "&aДомик-ловушка появился вокруг тебя!"
@@ -324,13 +394,7 @@ public final class TrapkiPlugin extends JavaPlugin implements Listener, CommandE
         meta.lore(List.of(
                 Component.text("ПКМ для активации вокруг себя", NamedTextColor.GRAY).decoration(TextDecoration.ITALIC, false),
                 Component.text("Создаёт временный домик-ловушку", NamedTextColor.DARK_GRAY)
-                        .decoration(TextDecoration.ITALIC, false),
-                Component.text(
-                        getConfig().getBoolean("consume-on-use", false)
-                                ? "Расходуется при использовании"
-                                : "Не расходуется при использовании",
-                        NamedTextColor.GRAY
-                ).decoration(TextDecoration.ITALIC, false)
+                        .decoration(TextDecoration.ITALIC, false)
         ));
         meta.getPersistentDataContainer().set(trapItemKey, PersistentDataType.BYTE, (byte) 1);
         item.setItemMeta(meta);
