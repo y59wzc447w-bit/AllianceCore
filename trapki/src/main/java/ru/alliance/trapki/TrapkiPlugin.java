@@ -198,11 +198,13 @@ public final class TrapkiPlugin extends JavaPlugin implements Listener, CommandE
         int height = region.getHeight();
         int length = region.getLength();
 
-        // Center the schematic horizontally on the player. In this schematic,
-        // the built platform is two blocks above the selection's lower Y layer.
+        // Center the schematic horizontally on the player. In this file the
+        // actual platform is at local Y=2; map it to the block under the player.
+        int platformLayer = getConfig().getInt("schematic-platform-y-offset", 2);
+        if (platformLayer < 0 || platformLayer >= height) return false;
+
         int baseX = targetLocation.getBlockX() - width / 2;
-        int baseY = targetLocation.getBlockY()
-                - getConfig().getInt("schematic-platform-y-offset", 2);
+        int baseY = targetLocation.getBlockY() - platformLayer - 1;
         int baseZ = targetLocation.getBlockZ() - length / 2;
         int maxX = baseX + width - 1;
         int maxY = baseY + height - 1;
@@ -210,7 +212,8 @@ public final class TrapkiPlugin extends JavaPlugin implements Listener, CommandE
 
         if (baseY < world.getMinHeight() || maxY >= world.getMaxHeight()) return false;
 
-        Trap candidate = new Trap(world, baseX, baseY, baseZ, maxX, maxY, maxZ);
+        // Ignore the empty selection layers below the platform for overlap checks.
+        Trap candidate = new Trap(world, baseX, baseY + platformLayer, baseZ, maxX, maxY, maxZ);
         for (Trap active : activeTraps) {
             if (candidate.overlaps(active)) return false;
         }
@@ -224,6 +227,10 @@ public final class TrapkiPlugin extends JavaPlugin implements Listener, CommandE
         for (int dy = 0; dy < height; dy++) {
             for (int dz = 0; dz < length; dz++) {
                 for (int dx = 0; dx < width; dx++) {
+                    // The uploaded schematic has two intentionally empty layers below
+                    // its platform. Do not clear the terrain underneath the trap.
+                    if (dy < platformLayer) continue;
+
                     BlockVector3 sourcePoint = sourceMin.add(dx, dy, dz);
                     BlockData replacement = BukkitAdapter.adapt(clipboard.getBlock(sourcePoint));
                     Block block = world.getBlockAt(baseX + dx, baseY + dy, baseZ + dz);
