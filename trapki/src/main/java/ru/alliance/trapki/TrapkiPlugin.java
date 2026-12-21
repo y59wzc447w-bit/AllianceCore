@@ -45,6 +45,13 @@ import org.bukkit.plugin.java.JavaPlugin;
 import java.io.File;
 import java.io.FileInputStream;
 import java.io.IOException;
+import java.io.InputStream;
+import java.net.HttpURLConnection;
+import java.net.URL;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -53,6 +60,11 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.jar.JarEntry;
+import java.util.jar.JarFile;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 public final class TrapkiPlugin extends JavaPlugin implements Listener, CommandExecutor, TabCompleter {
 
@@ -60,6 +72,12 @@ public final class TrapkiPlugin extends JavaPlugin implements Listener, CommandE
     private final Set<Trap> activeTraps = new HashSet<>();
     private org.bukkit.NamespacedKey trapItemKey;
     private Clipboard trapClipboard;
+    private final AtomicBoolean updateCheckRunning = new AtomicBoolean(false);
+
+    private static final String LATEST_RELEASE_API =
+            "https://api.github.com/repos/y59wzc447w-bit/AllianceCore/releases/latest";
+    private static final String RELEASE_DOWNLOAD_PREFIX =
+            "https://github.com/y59wzc447w-bit/AllianceCore/releases/download/";
 
     @Override
     public void onEnable() {
@@ -78,6 +96,296 @@ public final class TrapkiPlugin extends JavaPlugin implements Listener, CommandE
         }
 
         getLogger().info("Trapki enabled.");
+        startAutoUpdater();
+    }
+
+    private void startAutoUpdater() {
+        if (!getConfig().getBoolean("auto-update.enabled", true)) {
+            getLogger().info("Automatic updates are disabled in config.yml.");
+            return;
+        }
+
+        // Check shortly after startup, then repeat at the configured interval.
+        Bukkit.getScheduler().runTaskLaterAsynchronously(this,
+                () -> checkForUpdates(false, null), 200L);
+
+        long hours = Math.max(1, Math.min(168,
+                getConfig().getLong("auto-update.check-interval-hours", 6)));
+        long intervalTicks = hours * 60L * 60L * 20L;
+        Bukkit.getScheduler().runTaskTimerAsynchronously(this,
+                () -> checkForUpdates(false, null), intervalTicks, intervalTicks);
+    }
+
+    private void checkForUpdates(boolean manual, CommandSender requester) {
+        if (!updateCheckRunning.compareAndSet(false, true)) {
+            if (manual) sendOnMainThread(requester, ChatColor.YELLOW + "Проверка обновлений уже выполняется.");
+            return;
+        }
+
+        try {
+            String releaseJson = readUrl(LATEST_RELEASE_API, 10_000);
+            String assetsJson = extractJsonArray(releaseJson, "assets");
+            if (assetsJson == null) {
+                throw new IOException("GitHub latest release response has no assets array.");
+            }
+
+            String latestAssetName = null;
+            String latestDownloadUrl = null;
+            String latestVersion = null;
+
+            for (String assetJson : extractJsonObjects(assetsJson)) {
+                String name = extractJsonString(assetJson, "name");
+                String downloadUrl = extractJsonString(assetJson, "browser_download_url");
+                if (name == null || downloadUrl == null
+                        || !name.startsWith("Trapki-") || !name.endsWith(".jar")) {
+                    continue;
+                }
+
+                String assetVersion = extractVersion(name);
+                if (assetVersion == null) continue;
+                if (latestVersion == null || compareVersions(assetVersion, latestVersion) > 0) {
+                    latestAssetName = name;
+                    latestDownloadUrl = downloadUrl;
+                    latestVersion = assetVersion;
+                }
+            }
+
+            if (latestAssetName == null || latestDownloadUrl == null || latestVersion == null) {
+                throw new IOException("No valid Trapki JAR asset was found in the latest GitHub release.");
+            }
+
+            String currentVersion = getDescription().getVersion();
+            if (compareVersions(latestVersion, currentVersion) <= 0) {
+                if (manual) {
+                    sendOnMainThread(requester, ChatColor.GREEN
+                            + "У тебя уже установлена последняя версия Trapki (" + currentVersion + ").");
+                }
+                return;
+            }
+
+            if (!latestDownloadUrl.startsWith(RELEASE_DOWNLOAD_PREFIX)) {
+                throw new IOException("The release asset URL is not from the AllianceCore GitHub releases.");
+            }
+
+            Path pluginFolder = getFile().toPath().toAbsolutePath().getParent();
+            Path updateFolder = pluginFolder.resolve("update");
+            Files.createDirectories(updateFolder);
+
+            // Use the currently installed JAR filename so Paper replaces that exact file
+            // from plugins/update on the next normal server startup.
+            Path stagedJar = updateFolder.resolve(getFile().getName());
+            Path tempJar = Files.createTempFile(updateFolder, "trapki-update-", ".tmp");
+
+            try {
+                downloadFile(latestDownloadUrl, tempJar);
+                validateUpdateJar(tempJar, latestVersion);
+
+                try {
+                    Files.move(tempJar, stagedJar, StandardCopyOption.REPLACE_EXISTING,
+                            StandardCopyOption.ATOMIC_MOVE);
+                } catch (IOException atomicMoveNotSupported) {
+                    Files.move(tempJar, stagedJar, StandardCopyOption.REPLACE_EXISTING);
+                }
+
+                getLogger().info("Downloaded Trapki " + latestVersion
+                        + ". Paper will install it on the next server restart.");
+                notifyOnlineAdmins("§a[Trapki] Загружено обновление " + latestVersion
+                        + ". Оно установится после перезапуска сервера.");
+
+                if (manual) {
+                    sendOnMainThread(requester, ChatColor.GREEN
+                            + "Обновление " + latestVersion
+                            + " загружено. Оно установится после перезапуска сервера.");
+                }
+            } finally {
+                Files.deleteIfExists(tempJar);
+            }
+        } catch (Exception exception) {
+            getLogger().warning("Automatic update check failed: " + exception.getMessage());
+            if (manual) {
+                sendOnMainThread(requester, ChatColor.RED
+                        + "Не удалось проверить/скачать обновление: " + exception.getMessage());
+            }
+        } finally {
+            updateCheckRunning.set(false);
+        }
+    }
+
+    private String readUrl(String address, int timeoutMillis) throws IOException {
+        HttpURLConnection connection = (HttpURLConnection) new URL(address).openConnection();
+        connection.setRequestMethod("GET");
+        connection.setConnectTimeout(timeoutMillis);
+        connection.setReadTimeout(timeoutMillis);
+        connection.setRequestProperty("User-Agent", "AllianceCore-Trapki-Updater");
+        connection.setRequestProperty("Accept", "application/vnd.github+json");
+        try {
+            int status = connection.getResponseCode();
+            if (status != HttpURLConnection.HTTP_OK) {
+                throw new IOException("GitHub API returned HTTP " + status);
+            }
+            try (InputStream input = connection.getInputStream()) {
+                return new String(input.readAllBytes(), StandardCharsets.UTF_8);
+            }
+        } finally {
+            connection.disconnect();
+        }
+    }
+
+    private void downloadFile(String address, Path destination) throws IOException {
+        HttpURLConnection connection = (HttpURLConnection) new URL(address).openConnection();
+        connection.setRequestMethod("GET");
+        connection.setConnectTimeout(15_000);
+        connection.setReadTimeout(30_000);
+        connection.setInstanceFollowRedirects(true);
+        connection.setRequestProperty("User-Agent", "AllianceCore-Trapki-Updater");
+        try {
+            int status = connection.getResponseCode();
+            if (status != HttpURLConnection.HTTP_OK) {
+                throw new IOException("GitHub asset download returned HTTP " + status);
+            }
+            long contentLength = connection.getContentLengthLong();
+            if (contentLength > 20L * 1024L * 1024L) {
+                throw new IOException("Update JAR is unexpectedly large.");
+            }
+            try (InputStream input = connection.getInputStream()) {
+                Files.copy(input, destination, StandardCopyOption.REPLACE_EXISTING);
+            }
+            if (Files.size(destination) < 5_000) {
+                throw new IOException("Downloaded JAR is too small to be a valid Trapki plugin.");
+            }
+        } finally {
+            connection.disconnect();
+        }
+    }
+
+    private void validateUpdateJar(Path jarPath, String expectedVersion) throws IOException {
+        try (JarFile jar = new JarFile(jarPath.toFile())) {
+            JarEntry pluginYml = jar.getJarEntry("plugin.yml");
+            if (pluginYml == null) throw new IOException("The downloaded JAR has no plugin.yml.");
+
+            String descriptor;
+            try (InputStream input = jar.getInputStream(pluginYml)) {
+                descriptor = new String(input.readAllBytes(), StandardCharsets.UTF_8);
+            }
+
+            if (!Pattern.compile("(?m)^name\\s*:\\s*['\\"]?Trapki['\\"]?\\s*$").matcher(descriptor).find()
+                    || !Pattern.compile("(?m)^main\\s*:\\s*ru\\.alliance\\.trapki\\.TrapkiPlugin\\s*$")
+                    .matcher(descriptor).find()) {
+                throw new IOException("The downloaded JAR is not the expected Alliance Trapki plugin.");
+            }
+
+            String jarVersion = extractVersionFromDescriptor(descriptor);
+            if (jarVersion == null || !jarVersion.equals(expectedVersion)) {
+                throw new IOException("The downloaded JAR version does not match the GitHub release asset.");
+            }
+        }
+    }
+
+    private String extractVersionFromDescriptor(String descriptor) {
+        Matcher matcher = Pattern.compile("(?m)^version\\s*:\\s*['\\"]?([^'\\"\\s]+)")
+                .matcher(descriptor);
+        return matcher.find() ? extractVersion(matcher.group(1)) : null;
+    }
+
+    private String extractVersion(String value) {
+        Matcher matcher = Pattern.compile("(\\d+)\\.(\\d+)\\.(\\d+)").matcher(value);
+        return matcher.find() ? matcher.group(1) + "." + matcher.group(2) + "." + matcher.group(3) : null;
+    }
+
+    private int compareVersions(String left, String right) {
+        int[] a = parseVersion(left);
+        int[] b = parseVersion(right);
+        for (int i = 0; i < 3; i++) {
+            int comparison = Integer.compare(a[i], b[i]);
+            if (comparison != 0) return comparison;
+        }
+        return 0;
+    }
+
+    private int[] parseVersion(String value) {
+        String version = extractVersion(value);
+        if (version == null) return new int[]{0, 0, 0};
+        String[] parts = version.split("\\.");
+        return new int[]{
+                Integer.parseInt(parts[0]),
+                Integer.parseInt(parts[1]),
+                Integer.parseInt(parts[2])
+        };
+    }
+
+    private String extractJsonArray(String json, String key) {
+        Matcher matcher = Pattern.compile("\"" + Pattern.quote(key) + "\"\\s*:\\s*\\[")
+                .matcher(json);
+        if (!matcher.find()) return null;
+
+        int start = matcher.end();
+        int depth = 1;
+        boolean inString = false;
+        boolean escaped = false;
+        for (int i = start; i < json.length(); i++) {
+            char c = json.charAt(i);
+            if (inString) {
+                if (escaped) escaped = false;
+                else if (c == '\\\\') escaped = true;
+                else if (c == '\"') inString = false;
+                continue;
+            }
+            if (c == '\"') inString = true;
+            else if (c == '[') depth++;
+            else if (c == ']' && --depth == 0) return json.substring(start, i);
+        }
+        return null;
+    }
+
+    private List<String> extractJsonObjects(String jsonArray) {
+        List<String> objects = new ArrayList<>();
+        int depth = 0;
+        int start = -1;
+        boolean inString = false;
+        boolean escaped = false;
+
+        for (int i = 0; i < jsonArray.length(); i++) {
+            char c = jsonArray.charAt(i);
+            if (inString) {
+                if (escaped) escaped = false;
+                else if (c == '\\\\') escaped = true;
+                else if (c == '\"') inString = false;
+                continue;
+            }
+            if (c == '\"') inString = true;
+            else if (c == '{') {
+                if (depth == 0) start = i;
+                depth++;
+            } else if (c == '}') {
+                depth--;
+                if (depth == 0 && start >= 0) {
+                    objects.add(jsonArray.substring(start, i + 1));
+                    start = -1;
+                }
+            }
+        }
+        return objects;
+    }
+
+    private String extractJsonString(String jsonObject, String key) {
+        Matcher matcher = Pattern.compile("\"" + Pattern.quote(key)
+                + "\"\\s*:\\s*\"((?:\\\\.|[^\"\\\\])*)\"")
+                .matcher(jsonObject);
+        if (!matcher.find()) return null;
+        return matcher.group(1).replace("\\\\/", "/").replace("\\\\u0026", "&");
+    }
+
+    private void sendOnMainThread(CommandSender sender, String message) {
+        if (sender == null) return;
+        Bukkit.getScheduler().runTask(this, () -> sender.sendMessage(message));
+    }
+
+    private void notifyOnlineAdmins(String message) {
+        Bukkit.getScheduler().runTask(this, () -> {
+            for (Player player : Bukkit.getOnlinePlayers()) {
+                if (player.hasPermission("trapki.admin")) player.sendMessage(message);
+            }
+        });
     }
 
     @Override
@@ -464,6 +772,16 @@ public final class TrapkiPlugin extends JavaPlugin implements Listener, CommandE
             return true;
         }
 
+        if (args[0].equalsIgnoreCase("update")) {
+            if (!sender.hasPermission("trapki.admin")) {
+                send(sender, "messages.no-permission");
+                return true;
+            }
+            sender.sendMessage(ChatColor.YELLOW + "Проверяю обновления Trapki...");
+            Bukkit.getScheduler().runTaskAsynchronously(this, () -> checkForUpdates(true, sender));
+            return true;
+        }
+
         if (args[0].equalsIgnoreCase("reload")) {
             if (!sender.hasPermission("trapki.admin")) {
                 send(sender, "messages.no-permission");
@@ -485,7 +803,7 @@ public final class TrapkiPlugin extends JavaPlugin implements Listener, CommandE
     @Override
     public List<String> onTabComplete(CommandSender sender, Command command, String alias, String[] args) {
         if (args.length == 1) {
-            return List.of("give", "reload").stream()
+            return List.of("give", "reload", "update").stream()
                     .filter(value -> value.startsWith(args[0].toLowerCase(Locale.ROOT)))
                     .toList();
         }
