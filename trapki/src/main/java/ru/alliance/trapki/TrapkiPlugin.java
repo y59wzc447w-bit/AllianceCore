@@ -85,7 +85,7 @@ public final class TrapkiPlugin extends JavaPlugin implements Listener, CommandE
         }
 
         long now = System.currentTimeMillis();
-        long cooldownMillis = Math.max(0, getConfig().getLong("cooldown-seconds", 30)) * 1000L;
+        long cooldownMillis = Math.max(0, getConfig().getLong("cooldown-seconds", 50)) * 1000L;
         long readyAt = cooldowns.getOrDefault(shooter.getUniqueId(), 0L);
         if (now < readyAt) {
             long left = Math.max(1, (readyAt - now + 999) / 1000);
@@ -146,24 +146,44 @@ public final class TrapkiPlugin extends JavaPlugin implements Listener, CommandE
         }
 
         boolean replaceExisting = getConfig().getBoolean("replace-existing-blocks", true);
+        boolean clearInterior = getConfig().getBoolean("clear-interior", true);
+        boolean escapeHoles = getConfig().getBoolean("escape-holes", true);
         Set<Material> protectedMaterials = getProtectedMaterials();
-        List<Block> cageBlocks = new ArrayList<>();
+        List<BlockChange> cageBlocks = new ArrayList<>();
 
-        // A hollow cube: solid floor/roof and 3-block-high walls.
+        // Build a hollow cage, clear obstructing terrain inside it, and leave
+        // a 1x2 exit opening in the center of each of the four side walls.
         for (int x = candidate.minX; x <= candidate.maxX; x++) {
             for (int y = candidate.minY; y <= candidate.maxY; y++) {
                 for (int z = candidate.minZ; z <= candidate.maxZ; z++) {
                     boolean boundary = x == candidate.minX || x == candidate.maxX
                             || z == candidate.minZ || z == candidate.maxZ
                             || y == candidate.minY || y == candidate.maxY;
-                    if (!boundary) continue;
+
+                    if (boundary && escapeHoles && isExitOpening(candidate, x, y, z)) {
+                        continue;
+                    }
 
                     Block block = world.getBlockAt(x, y, z);
                     BlockState oldState = block.getState();
-                    if (oldState instanceof TileState) continue;
-                    if (protectedMaterials.contains(block.getType())) continue;
-                    if (!replaceExisting && !block.getType().isAir() && !block.isPassable()) continue;
-                    cageBlocks.add(block);
+
+                    // Never overwrite block entities or protected blocks.
+                    if (oldState instanceof TileState || protectedMaterials.contains(block.getType())) {
+                        continue;
+                    }
+
+                    if (boundary) {
+                        if (!replaceExisting && !block.getType().isAir() && !block.isPassable()) {
+                            continue;
+                        }
+                        if (block.getType() != cageMaterial) {
+                            cageBlocks.add(new BlockChange(block, cageMaterial));
+                        }
+                    } else if (clearInterior && !block.getType().isAir()) {
+                        // Remove terrain/leaves inside the cage so the player
+                        // has a clear 2-block-high space instead of getting stuck.
+                        cageBlocks.add(new BlockChange(block, Material.AIR));
+                    }
                 }
             }
         }
@@ -172,10 +192,10 @@ public final class TrapkiPlugin extends JavaPlugin implements Listener, CommandE
 
         Trap trap = candidate;
         try {
-            for (Block block : cageBlocks) {
-                BlockState oldState = block.getState();
-                trap.savedBlocks.add(new SavedBlock(oldState, cageMaterial));
-                block.setType(cageMaterial, false);
+            for (BlockChange change : cageBlocks) {
+                BlockState oldState = change.block.getState();
+                trap.savedBlocks.add(new SavedBlock(oldState, change.replacement));
+                change.block.setType(change.replacement, false);
             }
         } catch (RuntimeException exception) {
             restoreTrap(trap);
@@ -184,9 +204,22 @@ public final class TrapkiPlugin extends JavaPlugin implements Listener, CommandE
         }
 
         activeTraps.add(trap);
-        long durationSeconds = Math.max(1, Math.min(120, getConfig().getLong("duration-seconds", 10)));
+        long durationSeconds = Math.max(1, Math.min(120, getConfig().getLong("duration-seconds", 20)));
         Bukkit.getScheduler().runTaskLater(this, () -> restoreTrap(trap), durationSeconds * 20L);
         return true;
+    }
+
+    private boolean isExitOpening(Trap trap, int x, int y, int z) {
+        int doorBottom = trap.minY + 1;
+        int doorTop = trap.minY + 2;
+        if (y != doorBottom && y != doorTop) return false;
+
+        int centerX = (trap.minX + trap.maxX) / 2;
+        int centerZ = (trap.minZ + trap.maxZ) / 2;
+
+        boolean northOrSouthWall = (z == trap.minZ || z == trap.maxZ) && x == centerX;
+        boolean eastOrWestWall = (x == trap.minX || x == trap.maxX) && z == centerZ;
+        return northOrSouthWall || eastOrWestWall;
     }
 
     private Set<Material> getProtectedMaterials() {
@@ -361,6 +394,16 @@ public final class TrapkiPlugin extends JavaPlugin implements Listener, CommandE
             return minX <= other.maxX && maxX >= other.minX
                     && minY <= other.maxY && maxY >= other.minY
                     && minZ <= other.maxZ && maxZ >= other.minZ;
+        }
+    }
+
+    private static final class BlockChange {
+        private final Block block;
+        private final Material replacement;
+
+        private BlockChange(Block block, Material replacement) {
+            this.block = block;
+            this.replacement = replacement;
         }
     }
 
