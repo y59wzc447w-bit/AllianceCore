@@ -7,8 +7,8 @@ description: Schematic-based temporary PvP trap for Paper 1.21.11
 depend: [WorldEdit]
 commands:
   trapki:
-    description: Trapki management command
-    usage: /trapki [give|reload]
+    description: Trapki management command (give, reload, update)
+    usage: /trapki [give|reload|update]
     aliases: [trap]
 permissions:
   trapki.use:
