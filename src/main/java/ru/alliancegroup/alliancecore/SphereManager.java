@@ -214,6 +214,7 @@ public final class SphereManager implements Listener {
             }
             event.setResult(createSphere(firstSphere.type, firstSphere.tier, secondRune));
             event.getView().setRepairCost(10);
+            event.getView().setRepairItemCountCost(1);
             event.getView().setMaximumRepairCost(100);
             return;
         }
@@ -230,6 +231,7 @@ public final class SphereManager implements Listener {
             }
             event.setResult(createSphere(firstSphere.type, next, firstSphere.rune));
             event.getView().setRepairCost(firstSphere.tier.upgradeCost);
+            event.getView().setRepairItemCountCost(1);
             event.getView().setMaximumRepairCost(100);
             return;
         }
