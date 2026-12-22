@@ -3,6 +3,7 @@ package ru.alliancegroup.alliancecore;
 import net.milkbowl.vault.economy.Economy;
 import org.bukkit.Bukkit;
 import org.bukkit.Location;
+import org.bukkit.GameMode;
 import org.bukkit.World;
 import org.bukkit.attribute.Attribute;
 import org.bukkit.Material;
@@ -12,6 +13,8 @@ import org.bukkit.command.Command;
 import org.bukkit.command.CommandSender;
 import org.bukkit.configuration.ConfigurationSection;
 import org.bukkit.entity.Player;
+import org.bukkit.entity.LivingEntity;
+import org.bukkit.entity.Projectile;
 import org.bukkit.Particle;
 import org.bukkit.Sound;
 import org.bukkit.entity.EnderPearl;
@@ -21,12 +24,14 @@ import org.bukkit.entity.Display;
 import org.bukkit.entity.Entity;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.Listener;
+import org.bukkit.event.EventPriority;
 import org.bukkit.event.inventory.InventoryClickEvent;
 import org.bukkit.event.block.BlockPlaceEvent;
 import org.bukkit.event.block.BlockBreakEvent;
 import org.bukkit.event.block.BlockExplodeEvent;
 import org.bukkit.event.entity.EntityExplodeEvent;
 import org.bukkit.event.entity.ProjectileLaunchEvent;
+import org.bukkit.event.entity.EntityDamageByEntityEvent;
 import org.bukkit.event.player.PlayerInteractEvent;
 import org.bukkit.event.player.PlayerItemConsumeEvent;
 import org.bukkit.event.player.PlayerTeleportEvent;
@@ -43,6 +48,7 @@ import org.bukkit.inventory.meta.ItemMeta;
 import org.bukkit.inventory.meta.Damageable;
 import org.bukkit.plugin.RegisteredServiceProvider;
 import org.bukkit.plugin.java.JavaPlugin;
+import org.bukkit.util.Vector;
 import org.bukkit.potion.PotionEffect;
 import org.bukkit.potion.PotionEffectType;
 
@@ -60,13 +66,19 @@ public final class AllianceCore extends JavaPlugin implements Listener {
     private final Set<UUID> openingTitleCases = new HashSet<>();
     private final Set<UUID> mutedPlayers = java.util.concurrent.ConcurrentHashMap.newKeySet();
     private final List<StanZone> activeStanZones = new ArrayList<>();
+    private final Map<UUID, Long> activeEchoShields = new HashMap<>();
+    private final Map<UUID, Long> echoCooldowns = new HashMap<>();
 
     @Override public void onEnable() {
         saveDefaultConfig();
         loadMutedPlayers();
         migrateLegacyTabConfig();
         registerStanRecipe();
-        Bukkit.getScheduler().runTaskTimer(this, this::tickStanZones, 10L, 10L);
+        registerEchoRecipe();
+        Bukkit.getScheduler().runTaskTimer(this, () -> {
+            tickStanZones();
+            tickEchoShields();
+        }, 10L, 10L);
         getServer().getPluginManager().registerEvents(this, this);
         tabManager = new TabManager(this); tabManager.start();
         if (Bukkit.getPluginManager().getPlugin("Vault") != null) {
@@ -100,7 +112,216 @@ public final class AllianceCore extends JavaPlugin implements Listener {
     }
     @Override public void onDisable() {
         activeStanZones.clear();
+        activeEchoShields.clear();
+        echoCooldowns.clear();
         saveConfig();
+    }
+
+    private void consumeOneMainHand(Player player) {
+        ItemStack hand = player.getInventory().getItemInMainHand();
+        if (hand == null || hand.getType().isAir()) return;
+        if (hand.getAmount() <= 1) {
+            player.getInventory().setItemInMainHand(new ItemStack(Material.AIR));
+        } else {
+            hand.setAmount(hand.getAmount() - 1);
+            player.getInventory().setItemInMainHand(hand);
+        }
+    }
+
+    private ItemStack createDynamitGItem() {
+        ItemStack item = new ItemStack(Material.TNT, 1);
+        ItemMeta meta = item.getItemMeta();
+        meta.setDisplayName("§c§lДинамит Г");
+        meta.setLore(List.of("§7Особый динамит AllianceCore", "§eПКМ — активировать"));
+        meta.getPersistentDataContainer().set(new NamespacedKey(this, "dynamit_g"),
+                PersistentDataType.BYTE, (byte) 1);
+        item.setItemMeta(meta);
+        return item;
+    }
+
+    private ItemStack createCrystalStarItem() {
+        ItemStack item = new ItemStack(Material.NETHER_STAR);
+        ItemMeta meta = item.getItemMeta();
+        meta.setDisplayName("§d§lКриссталльная звезда");
+        meta.setLore(List.of("§7Редкий приз AllianceCore"));
+        item.setItemMeta(meta);
+        return item;
+    }
+
+    private NamespacedKey echoCrystalItemKey() {
+        return new NamespacedKey(this, "echo_crystal");
+    }
+
+    private ItemStack createEchoCrystalItem() {
+        ItemStack item = new ItemStack(Material.HEART_OF_THE_SEA);
+        ItemMeta meta = item.getItemMeta();
+        meta.setDisplayName("§d§lЭхо-кристалл");
+        meta.setLore(List.of(
+                "§7Щит на 5 секунд",
+                "§7Следующий удар наносит на 50% меньше урона",
+                "§7Атакующий отбрасывается и светится 3 секунды",
+                "§7Перезарядка: §f60 секунд",
+                "§eПКМ — активировать"
+        ));
+        meta.getPersistentDataContainer().set(echoCrystalItemKey(), PersistentDataType.BYTE, (byte) 1);
+        item.setItemMeta(meta);
+        return item;
+    }
+
+    private boolean isEchoCrystal(ItemStack item) {
+        if (item == null || item.getType().isAir() || !item.hasItemMeta()) return false;
+        Byte marker = item.getItemMeta().getPersistentDataContainer()
+                .get(echoCrystalItemKey(), PersistentDataType.BYTE);
+        return marker != null && marker == (byte) 1;
+    }
+
+    private void registerEchoRecipe() {
+        NamespacedKey key = new NamespacedKey(this, "echo_crystal_recipe");
+        Bukkit.removeRecipe(key);
+        ShapedRecipe recipe = new ShapedRecipe(key, createEchoCrystalItem());
+        recipe.shape("AGA", "GHG", "AGA");
+        recipe.setIngredient('A', Material.AMETHYST_SHARD);
+        recipe.setIngredient('G', Material.GLOWSTONE_DUST);
+        recipe.setIngredient('H', Material.HEART_OF_THE_SEA);
+        Bukkit.addRecipe(recipe);
+    }
+
+    @EventHandler(ignoreCancelled = true)
+    public void onEchoCrystalUse(PlayerInteractEvent event) {
+        if (event.getHand() != EquipmentSlot.HAND) return;
+        if (event.getAction() != Action.RIGHT_CLICK_AIR && event.getAction() != Action.RIGHT_CLICK_BLOCK) return;
+        ItemStack used = event.getItem();
+        if (!isEchoCrystal(used)) return;
+
+        event.setCancelled(true);
+        Player player = event.getPlayer();
+        long now = System.currentTimeMillis();
+        long cooldownUntil = echoCooldowns.getOrDefault(player.getUniqueId(), 0L);
+        if (cooldownUntil > now) {
+            long seconds = Math.max(1L, (cooldownUntil - now + 999L) / 1000L);
+            player.sendMessage("§cЭхо-кристалл перезаряжается: §f" + seconds + " сек.");
+            return;
+        }
+        if (activeEchoShields.getOrDefault(player.getUniqueId(), 0L) > now) {
+            player.sendMessage("§cЭхо-защита уже активна.");
+            return;
+        }
+
+        activeEchoShields.put(player.getUniqueId(), now + 5_000L);
+        echoCooldowns.put(player.getUniqueId(), now + 60_000L);
+        if (player.getGameMode() != GameMode.CREATIVE) consumeOneMainHand(player);
+        Location effectLocation = player.getLocation().add(0, 1, 0);
+        player.getWorld().spawnParticle(Particle.END_ROD, effectLocation, 28, 0.55, 0.55, 0.55, 0.04);
+        player.getWorld().playSound(player.getLocation(), Sound.BLOCK_AMETHYST_BLOCK_CHIME, 1.0f, 1.2f);
+        player.sendMessage("§d§lЭхо-кристалл §fактивирован на 5 секунд!");
+    }
+
+    @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
+    public void onEchoCrystalDamage(EntityDamageByEntityEvent event) {
+        if (!(event.getEntity() instanceof Player defender)) return;
+        long expiresAt = activeEchoShields.getOrDefault(defender.getUniqueId(), 0L);
+        if (expiresAt <= System.currentTimeMillis()) {
+            activeEchoShields.remove(defender.getUniqueId());
+            return;
+        }
+
+        Entity attackerEntity = event.getDamager();
+        if (attackerEntity instanceof Projectile projectile
+                && projectile.getShooter() instanceof Player shooter) {
+            attackerEntity = shooter;
+        }
+        if (!(attackerEntity instanceof Player attacker) || attacker.equals(defender)) return;
+
+        event.setDamage(event.getDamage() * 0.5);
+        activeEchoShields.remove(defender.getUniqueId());
+
+        Vector direction = attacker.getLocation().toVector().subtract(defender.getLocation().toVector());
+        if (direction.lengthSquared() < 0.0001) direction = new Vector(0, 0, 1);
+        Vector knockback = direction.normalize().multiply(1.15);
+        knockback.setY(0.35);
+        attacker.setVelocity(attacker.getVelocity().add(knockback));
+        attacker.addPotionEffect(new PotionEffect(PotionEffectType.GLOWING, 60, 0, true, true, true));
+
+        defender.getWorld().spawnParticle(Particle.PORTAL, defender.getLocation().add(0, 1, 0),
+                32, 0.65, 0.7, 0.65, 0.12);
+        defender.getWorld().playSound(defender.getLocation(), Sound.ITEM_TOTEM_USE, 0.8f, 1.5f);
+        defender.sendMessage("§dЭхо сработало! §fУрон снижен на 50%.");
+        attacker.sendMessage("§5Эхо-кристалл отразил часть удара! Ты подсвечен на 3 секунды.");
+    }
+
+    private void tickEchoShields() {
+        long now = System.currentTimeMillis();
+        Iterator<Map.Entry<UUID, Long>> active = activeEchoShields.entrySet().iterator();
+        while (active.hasNext()) {
+            Map.Entry<UUID, Long> entry = active.next();
+            if (entry.getValue() <= now) {
+                Player player = Bukkit.getPlayer(entry.getKey());
+                if (player != null) player.sendMessage("§7Защита Эхо-кристалла закончилась.");
+                active.remove();
+            }
+        }
+        echoCooldowns.entrySet().removeIf(entry -> entry.getValue() <= now);
+    }
+
+    private ItemStack createTrapkiCatalogItem() {
+        org.bukkit.plugin.Plugin trapki = Bukkit.getPluginManager().getPlugin("Trapki");
+        if (trapki == null || !trapki.isEnabled()) return null;
+        try {
+            Object result = trapki.getClass().getMethod("createCreativeCatalogItem").invoke(trapki);
+            if (result instanceof ItemStack item) return item;
+            getLogger().warning("Trapki creative catalogue API returned an unexpected value.");
+        } catch (ReflectiveOperationException exception) {
+            getLogger().warning("Could not request the Trapki item for creative catalogue: "
+                    + exception.getClass().getSimpleName());
+        }
+        return null;
+    }
+
+    private void openCreativeItems(Player player) {
+        CreativeItemsHolder holder = new CreativeItemsHolder();
+        Inventory inventory = Bukkit.createInventory(holder, 27, "§8§lПредметы HolikFake");
+        holder.inventory = inventory;
+
+        addCreativeCatalogItem(holder, 10, createStanItem());
+        addCreativeCatalogItem(holder, 11, createEchoCrystalItem());
+        addCreativeCatalogItem(holder, 13, createDynamitGItem());
+        addCreativeCatalogItem(holder, 14, createCrystalStarItem());
+
+        ItemStack trapkiItem = createTrapkiCatalogItem();
+        if (trapkiItem != null) {
+            addCreativeCatalogItem(holder, 12, trapkiItem);
+        } else {
+            ItemStack missing = new ItemStack(Material.BARRIER);
+            ItemMeta meta = missing.getItemMeta();
+            meta.setDisplayName("§c§lТрапка не загружена");
+            meta.setLore(List.of("§7Проверь, что плагин Trapki включён."));
+            missing.setItemMeta(meta);
+            inventory.setItem(12, missing);
+        }
+
+        ItemStack info = new ItemStack(Material.BOOK);
+        ItemMeta infoMeta = info.getItemMeta();
+        infoMeta.setDisplayName("§b§lКаталог кастомных предметов");
+        infoMeta.setLore(List.of(
+                "§7Нажми на предмет, чтобы добавить его",
+                "§7в инвентарь в творческом режиме.",
+                "§eДоступно только в Creative."
+        ));
+        info.setItemMeta(infoMeta);
+        inventory.setItem(4, info);
+        player.openInventory(inventory);
+    }
+
+    private void addCreativeCatalogItem(CreativeItemsHolder holder, int slot, ItemStack item) {
+        ItemStack clone = item.clone();
+        holder.items.put(slot, clone);
+        holder.inventory.setItem(slot, clone.clone());
+    }
+
+    private static final class CreativeItemsHolder implements InventoryHolder {
+        private Inventory inventory;
+        private final Map<Integer, ItemStack> items = new HashMap<>();
+        @Override public Inventory getInventory() { return inventory; }
     }
 
     private NamespacedKey stanItemKey() {
@@ -165,11 +386,7 @@ public final class AllianceCore extends JavaPlugin implements Listener {
 
         event.setCancelled(true);
         Player player = event.getPlayer();
-        if (held.getAmount() <= 1) {
-            player.getInventory().setItemInMainHand(new ItemStack(Material.AIR));
-        } else {
-            held.setAmount(held.getAmount() - 1);
-        }
+        if (player.getGameMode() != GameMode.CREATIVE) consumeOneMainHand(player);
         activateStan(player);
     }
 
@@ -892,9 +1109,78 @@ public final class AllianceCore extends JavaPlugin implements Listener {
         }
     }
     @EventHandler public void onCustomGuiClick(InventoryClickEvent e){if(e.getView().getTopInventory().getHolder() instanceof CaseHolder){e.setCancelled(true);if(e.getWhoClicked() instanceof Player p&&e.getRawSlot()==13)openCase(p);return;}if(e.getView().getTopInventory().getHolder() instanceof DonateHolder){e.setCancelled(true);if(!(e.getWhoClicked() instanceof Player p)||e.getClickedInventory()!=e.getView().getTopInventory())return;int slot=e.getRawSlot();int[] slots={10,11,12,13,14,15};for(int i=0;i<slots.length;i++)if(slot==slots[i]){p.closeInventory();buyRank(p,i);return;}}}
+
+    @EventHandler
+    public void onCreativeCatalogClick(InventoryClickEvent event) {
+        if (!(event.getView().getTopInventory().getHolder() instanceof CreativeItemsHolder holder)) return;
+        event.setCancelled(true);
+        if (!(event.getWhoClicked() instanceof Player player)
+                || event.getClickedInventory() != event.getView().getTopInventory()) return;
+        if (player.getGameMode() != GameMode.CREATIVE) {
+            player.closeInventory();
+            player.sendMessage("§cКаталог доступен только в творческом режиме.");
+            return;
+        }
+
+        ItemStack selected = holder.items.get(event.getRawSlot());
+        if (selected == null) return;
+        Map<Integer, ItemStack> leftovers = player.getInventory().addItem(selected.clone());
+        leftovers.values().forEach(item -> player.getWorld().dropItemNaturally(player.getLocation(), item));
+        player.playSound(player.getLocation(), Sound.UI_BUTTON_CLICK, 0.7f, 1.4f);
+        player.sendMessage("§aПредмет добавлен: §f" + selected.getItemMeta().getDisplayName());
+    }
+
+
  
     @Override public boolean onCommand(CommandSender sender, Command command, String label, String[] args) {
         String name=command.getName().toLowerCase(Locale.ROOT);
+        if (name.equals("items")) {
+            if (!(sender instanceof Player player)) {
+                sender.sendMessage("Эту команду может выполнить только игрок.");
+                return true;
+            }
+            if (player.getGameMode() != GameMode.CREATIVE) {
+                player.sendMessage("§cКаталог кастомных предметов доступен только в творческом режиме.");
+                return true;
+            }
+            openCreativeItems(player);
+            return true;
+        }
+        if (name.equals("echo")) {
+            if (!sender.hasPermission("alliancecore.echo.admin")) {
+                sender.sendMessage("§cНедостаточно прав.");
+                return true;
+            }
+            if (args.length < 2 || !args[0].equalsIgnoreCase("give")) {
+                sender.sendMessage("§e/echo give <игрок> [количество]");
+                return true;
+            }
+            Player target = Bukkit.getPlayerExact(args[1]);
+            if (target == null) {
+                sender.sendMessage("§cИгрок должен быть онлайн.");
+                return true;
+            }
+            int amount = 1;
+            if (args.length >= 3) {
+                try {
+                    amount = Integer.parseInt(args[2]);
+                } catch (NumberFormatException ex) {
+                    sender.sendMessage("§cКоличество должно быть числом от 1 до 64.");
+                    return true;
+                }
+            }
+            if (amount < 1 || amount > 64) {
+                sender.sendMessage("§cКоличество должно быть от 1 до 64.");
+                return true;
+            }
+            ItemStack item = createEchoCrystalItem();
+            item.setAmount(amount);
+            Map<Integer, ItemStack> leftovers = target.getInventory().addItem(item);
+            leftovers.values().forEach(stack -> target.getWorld().dropItemNaturally(target.getLocation(), stack));
+            sender.sendMessage("§aВыдано §d" + amount + " §aЭхо-кристалл(ов) игроку §f" + target.getName() + "§a.");
+            target.sendMessage("§dТы получил §lЭхо-кристалл§d! ПКМ для активации.");
+            return true;
+        }
         if (name.equals("stan")) {
             if (!sender.hasPermission("alliancecore.stan.admin")) {
                 sender.sendMessage("§cНедостаточно прав.");
@@ -1410,7 +1696,7 @@ public final class AllianceCore extends JavaPlugin implements Listener {
             return true;
         }
 
-        if(name.equals("dynamitg")){if(!(sender instanceof Player p)){sender.sendMessage("Эту команду может выполнить только игрок.");return true;}ItemStack item=new ItemStack(Material.TNT,1);ItemMeta meta=item.getItemMeta();meta.setDisplayName("§c§lДинамит Г");meta.setLore(List.of("§7Особый динамит AllianceCore","§eПоставь, чтобы активировать"));meta.getPersistentDataContainer().set(new NamespacedKey(this,"dynamit_g"),PersistentDataType.BYTE,(byte)1);item.setItemMeta(meta);Map<Integer,ItemStack> leftovers=p.getInventory().addItem(item);leftovers.values().forEach(stack->p.getWorld().dropItemNaturally(p.getLocation(),stack));p.sendMessage("§aТы получил §c§lДинамит Г§a!");return true;}
+        if(name.equals("dynamitg")){if(!(sender instanceof Player p)){sender.sendMessage("Эту команду может выполнить только игрок.");return true;}ItemStack item=createDynamitGItem();Map<Integer,ItemStack> leftovers=p.getInventory().addItem(item);leftovers.values().forEach(stack->p.getWorld().dropItemNaturally(p.getLocation(),stack));p.sendMessage("§aТы получил §c§lДинамит Г§a!");return true;}
         if(name.equals("setspawn")){if(!(sender instanceof Player p)){sender.sendMessage("Только игрок.");return true;}if(!p.hasPermission("alliancecore.setspawn")){p.sendMessage("§cНедостаточно прав.");return true;}saveLocation("spawn",p.getLocation());p.sendMessage("§aСпавн сервера установлен!");return true;}
         if(name.equals("spawn")){if(!(sender instanceof Player p)){sender.sendMessage("Только игрок.");return true;}Location loc=loadLocation("spawn");if(loc==null){p.sendMessage("§cСпавн не установлен.");return true;}p.teleport(loc);p.sendMessage("§aТы телепортирован на спавн.");return true;}
         if(!(sender instanceof Player p)){sender.sendMessage("Эту команду может выполнить только игрок.");return true;}
@@ -1476,7 +1762,7 @@ public final class AllianceCore extends JavaPlugin implements Listener {
     private boolean canBuildInClaim(Location l,UUID u){String id=claimAt(l);return id==null||u.toString().equals(getConfig().getString("regions."+id+".owner"));}
     private void updateClaimDisplay(String id){String p="regions."+id;World w=Bukkit.getWorld(getConfig().getString(p+".world",""));if(w==null)return;TextDisplay d=null;try{Entity e=Bukkit.getEntity(UUID.fromString(getConfig().getString(p+".display","")));if(e instanceof TextDisplay td)d=td;}catch(Exception ignored){}if(d==null||!d.isValid()){d=w.spawn(new Location(w,getConfig().getInt(p+".x")+.5,getConfig().getInt(p+".y")+1.7,getConfig().getInt(p+".z")+.5),TextDisplay.class);d.setBillboard(Display.Billboard.CENTER);d.setSeeThrough(true);d.setShadowed(true);getConfig().set(p+".display",d.getUniqueId().toString());}d.setText("§6§l"+getConfig().getString(p+".name","Регион")+"\n§cПрочность: §f"+getConfig().getInt(p+".durability",100)+"§7/§f"+getConfig().getInt(p+".maxDurability",100));saveConfig();}
     private void removeClaimDisplay(String id){try{Entity e=Bukkit.getEntity(UUID.fromString(getConfig().getString("regions."+id+".display","")));if(e!=null)e.remove();}catch(Exception ignored){}}
-    @EventHandler public void onDynamitGPlace(BlockPlaceEvent e){ItemStack h=e.getItemInHand();ItemMeta m=h.getItemMeta();if(m==null||!m.getPersistentDataContainer().has(new NamespacedKey(this,"dynamit_g"),PersistentDataType.BYTE))return;e.setCancelled(true);Location at=e.getBlockPlaced().getLocation().add(.5,0,.5);TNTPrimed t=at.getWorld().spawn(at,TNTPrimed.class);t.setFuseTicks(80);t.setCustomName("§c§lДинамит Г");t.setCustomNameVisible(true);t.setSource(e.getPlayer());if(h.getAmount()<=1)e.getPlayer().getInventory().setItemInMainHand(new ItemStack(Material.AIR));else h.setAmount(h.getAmount()-1);e.getPlayer().sendMessage("§cДинамит Г активирован!");}
+    @EventHandler public void onDynamitGPlace(BlockPlaceEvent e){ItemStack h=e.getItemInHand();ItemMeta m=h.getItemMeta();if(m==null||!m.getPersistentDataContainer().has(new NamespacedKey(this,"dynamit_g"),PersistentDataType.BYTE))return;e.setCancelled(true);Location at=e.getBlockPlaced().getLocation().add(.5,0,.5);TNTPrimed t=at.getWorld().spawn(at,TNTPrimed.class);t.setFuseTicks(80);t.setCustomName("§c§lДинамит Г");t.setCustomNameVisible(true);t.setSource(e.getPlayer());if(e.getPlayer().getGameMode()!=GameMode.CREATIVE)consumeOneMainHand(e.getPlayer());e.getPlayer().sendMessage("§cДинамит Г активирован!");}
     @EventHandler public void onClaimPlace(BlockPlaceEvent e){ItemMeta m=e.getItemInHand().getItemMeta();if(m!=null&&m.getPersistentDataContainer().has(new NamespacedKey(this,"dynamit_g"),PersistentDataType.BYTE))return;if(e.isCancelled())return;Location l=e.getBlockPlaced().getLocation();Player p=e.getPlayer();if(!canBuildInClaim(l,p.getUniqueId())){e.setCancelled(true);p.sendMessage("§cЧужая территория!");return;}if(claimAt(l)!=null){e.setCancelled(true);return;}ConfigurationSection s=claims();if(s!=null)for(String id:s.getKeys(false)){String path="regions."+id;if(!l.getWorld().getName().equals(getConfig().getString(path+".world")))continue;if(Math.abs(l.getBlockX()-getConfig().getInt(path+".x"))<=14&&Math.abs(l.getBlockY()-getConfig().getInt(path+".y"))<=14&&Math.abs(l.getBlockZ()-getConfig().getInt(path+".z"))<=14){e.setCancelled(true);p.sendMessage("§cРегионы пересекаются!");return;}}String id=UUID.randomUUID().toString(),path="regions."+id;getConfig().set(path+".world",l.getWorld().getName());getConfig().set(path+".x",l.getBlockX());getConfig().set(path+".y",l.getBlockY());getConfig().set(path+".z",l.getBlockZ());getConfig().set(path+".owner",p.getUniqueId().toString());getConfig().set(path+".ownerName",p.getName());getConfig().set(path+".name","Регион "+p.getName());getConfig().set(path+".durability",100);getConfig().set(path+".maxDurability",100);saveConfig();updateClaimDisplay(id);p.sendMessage("§aСоздан регион 15×15×15!");}
     @EventHandler public void onClaimBreak(BlockBreakEvent e){Location l=e.getBlock().getLocation();Player p=e.getPlayer();String id=claimCoreAt(l);if(id!=null){String path="regions."+id;if(p.getUniqueId().toString().equals(getConfig().getString(path+".owner"))){removeClaimDisplay(id);getConfig().set(path,null);saveConfig();p.sendMessage("§eРегион удалён.");return;}int hp=getConfig().getInt(path+".durability",100)-1;getConfig().set(path+".durability",hp);if(hp>0){e.setCancelled(true);updateClaimDisplay(id);p.sendMessage("§cПрочность ядра: "+hp);return;}removeClaimDisplay(id);getConfig().set(path,null);saveConfig();p.sendMessage("§cРегион разрушен!");return;}if(!canBuildInClaim(l,p.getUniqueId())){e.setCancelled(true);p.sendMessage("§cЧужая территория!");}}
     @EventHandler public void onClaimInteract(PlayerInteractEvent e){if(e.getAction()!=Action.RIGHT_CLICK_BLOCK||e.getClickedBlock()==null)return;String id=claimCoreAt(e.getClickedBlock().getLocation());if(id!=null){String path="regions."+id;Player p=e.getPlayer();if(p.getUniqueId().toString().equals(getConfig().getString(path+".owner"))&&p.getInventory().getItemInMainHand().getType()==Material.DIAMOND){int max=getConfig().getInt(path+".maxDurability",100),hp=getConfig().getInt(path+".durability",100);if(max<1000){int inc=Math.min(10,1000-max);getConfig().set(path+".maxDurability",max+inc);getConfig().set(path+".durability",Math.min(max+inc,hp+inc));p.getInventory().getItemInMainHand().setAmount(p.getInventory().getItemInMainHand().getAmount()-1);saveConfig();updateClaimDisplay(id);p.sendMessage("§aПрочность улучшена!");}e.setCancelled(true);return;}}if(!canBuildInClaim(e.getClickedBlock().getLocation(),e.getPlayer().getUniqueId())){e.setCancelled(true);e.getPlayer().sendMessage("§cЧужая территория!");}}
