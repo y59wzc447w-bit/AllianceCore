@@ -41,6 +41,10 @@ commands:
   dynamitg:
     description: Get the custom Dynamite G.
     usage: /dynamitg
+  stan:
+    description: Create a 30x30x30 anti-teleport zone for 15 seconds.
+    usage: /stan give <player> [amount]
+    permission: alliancecore.stan.admin
   region:
     description: Manage your region name.
     usage: /region name <name>
@@ -116,4 +120,7 @@ permissions:
     default: op
   alliancecore.moderation.admin:
     description: Grants owner-level moderation access.
+    default: op
+  alliancecore.stan.admin:
+    description: Allows giving the custom Stan PvP item.
     default: op
