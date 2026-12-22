@@ -233,8 +233,8 @@ final class AllianceCoreUpdater {
     }
 
     private static String jsonArray(String json, String key) {
-        Matcher matcher = Pattern.compile("\\\"" + Pattern.quote(key)
-                + "\\\"\\\\s*:\\s*\\\\[").matcher(json);
+        Matcher matcher = Pattern.compile("\"" + Pattern.quote(key)
+                + "\"\\s*:\\s*\\[").matcher(json);
         if (!matcher.find()) return null;
 
         // Walk the array while respecting quoted strings and escapes. A regex
@@ -248,7 +248,7 @@ final class AllianceCoreUpdater {
             if (inString) {
                 if (escaped) {
                     escaped = false;
-                } else if (current == '\\\\') {
+                } else if (current == '\\') {
                     escaped = true;
                 } else if (current == '"') {
                     inString = false;
