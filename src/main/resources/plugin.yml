@@ -45,6 +45,14 @@ commands:
     description: Create a 30x30x30 anti-teleport zone for 15 seconds.
     usage: /stan give <player> [amount]
     permission: alliancecore.stan.admin
+  echo:
+    description: Give the Echo Crystal custom PvP item.
+    usage: /echo give <player> [amount]
+    permission: alliancecore.echo.admin
+  items:
+    description: Open the HolyFake creative custom-items catalogue.
+    usage: /items
+    aliases: [customitems, citems]
   region:
     description: Manage your region name.
     usage: /region name <name>
@@ -123,4 +131,7 @@ permissions:
     default: op
   alliancecore.stan.admin:
     description: Allows giving the custom Stan PvP item.
+    default: op
+  alliancecore.echo.admin:
+    description: Allows giving the custom Echo Crystal.
     default: op
