@@ -49,6 +49,17 @@ commands:
     description: Give the Echo Crystal custom PvP item.
     usage: /echo give <player> [amount]
     permission: alliancecore.echo.admin
+  spheres:
+    description: Open the HolyFake spheres guide.
+    usage: /spheres
+  sphere:
+    description: Give a custom offhand sphere.
+    usage: /sphere give <player> <type> [tier] [amount]
+    permission: alliancecore.spheres.admin
+  rune:
+    description: Give a rune for a custom sphere.
+    usage: /rune give <player> <type> [amount]
+    permission: alliancecore.spheres.admin
   items:
     description: Open the HolyFake creative custom-items catalogue.
     usage: /items
@@ -134,4 +145,7 @@ permissions:
     default: op
   alliancecore.echo.admin:
     description: Allows giving the custom Echo Crystal.
+    default: op
+  alliancecore.spheres.admin:
+    description: Allows giving custom spheres and runes.
     default: op
