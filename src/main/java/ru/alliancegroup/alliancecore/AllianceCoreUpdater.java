@@ -233,9 +233,38 @@ final class AllianceCoreUpdater {
     }
 
     private static String jsonArray(String json, String key) {
-        Matcher matcher = Pattern.compile("\"" + Pattern.quote(key)
-                + "\"\\s*:\\s*\\[(.*?)\\]", Pattern.DOTALL).matcher(json);
-        return matcher.find() ? matcher.group(1) : null;
+        Matcher matcher = Pattern.compile("\\\"" + Pattern.quote(key)
+                + "\\\"\\\\s*:\\s*\\\\[").matcher(json);
+        if (!matcher.find()) return null;
+
+        // Walk the array while respecting quoted strings and escapes. A regex
+        // ending at the first ']' breaks on values such as "github-actions[bot]".
+        int start = matcher.end();
+        int depth = 1;
+        boolean inString = false;
+        boolean escaped = false;
+        for (int i = start; i < json.length(); i++) {
+            char current = json.charAt(i);
+            if (inString) {
+                if (escaped) {
+                    escaped = false;
+                } else if (current == '\\\\') {
+                    escaped = true;
+                } else if (current == '"') {
+                    inString = false;
+                }
+                continue;
+            }
+            if (current == '"') {
+                inString = true;
+            } else if (current == '[') {
+                depth++;
+            } else if (current == ']') {
+                depth--;
+                if (depth == 0) return json.substring(start, i);
+            }
+        }
+        return null;
     }
 
     private static String jsonString(String json, String key) {
