@@ -16,7 +16,6 @@ import org.bukkit.inventory.AnvilInventory;
 import org.bukkit.inventory.EquipmentSlotGroup;
 import org.bukkit.inventory.Inventory;
 import org.bukkit.inventory.InventoryHolder;
-import org.bukkit.inventory.ItemFlag;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.inventory.meta.ItemMeta;
 import org.bukkit.persistence.PersistentDataType;
@@ -26,17 +25,20 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
-import java.util.HashMap;
 
 public final class SphereManager implements Listener {
     private final JavaPlugin plugin;
-    private final NamespacedKey typeKey;
-    private final NamespacedKey tierKey;
+    private final NamespacedKey sphereTypeKey;
+    private final NamespacedKey sphereTierKey;
+    private final NamespacedKey sphereRuneKey;
+    private final NamespacedKey runeItemKey;
 
     public SphereManager(JavaPlugin plugin) {
         this.plugin = plugin;
-        this.typeKey = new NamespacedKey(plugin, "sphere_type");
-        this.tierKey = new NamespacedKey(plugin, "sphere_tier");
+        this.sphereTypeKey = new NamespacedKey(plugin, "sphere_type");
+        this.sphereTierKey = new NamespacedKey(plugin, "sphere_tier");
+        this.sphereRuneKey = new NamespacedKey(plugin, "sphere_rune");
+        this.runeItemKey = new NamespacedKey(plugin, "rune_item");
     }
 
     public void register() {
@@ -44,42 +46,83 @@ public final class SphereManager implements Listener {
     }
 
     public ItemStack createSphere(String typeName, String tierName) {
-        SphereType type = parseType(typeName);
+        SphereType type = parseSphereType(typeName);
         SphereTier tier = parseTier(tierName);
-        if (type == null || tier == null) return null;
-        return createSphere(type, tier);
+        return type == null || tier == null ? null : createSphere(type, tier, null);
     }
 
-    private ItemStack createSphere(SphereType type, SphereTier tier) {
+    public ItemStack createRune(String runeName) {
+        RuneType rune = parseRuneType(runeName);
+        return rune == null ? null : createRuneItem(rune);
+    }
+
+    private ItemStack createSphere(SphereType type, SphereTier tier, RuneType rune) {
         ItemStack item = new ItemStack(Material.PLAYER_HEAD);
         ItemMeta meta = item.getItemMeta();
         meta.setMaxStackSize(1);
         meta.setDisplayName(tier.color + "§lСфера " + type.displayName + " §8[" + tier.displayName + "§8]");
-        meta.setLore(List.of(
+
+        List<String> lore = new ArrayList<>(List.of(
                 "§7Уникальный артефакт HolyFake",
                 "",
-                "§fБонус:",
-                type.bonusLore(tier),
-                "",
-                "§eПоместите сферу во вторую руку",
-                "§8Бонус действует только в левой руке",
-                "",
-                tier == SphereTier.LEGEND
-                        ? "§6Максимальный уровень сферы"
-                        : "§7Улучшение: две одинаковые сферы в наковальне",
-                "§7Сфера не расходуется"
+                "§fБонус сферы:",
+                type.bonusLore(tier)
         ));
-        meta.getPersistentDataContainer().set(typeKey, PersistentDataType.STRING, type.key);
-        meta.getPersistentDataContainer().set(tierKey, PersistentDataType.STRING, tier.key);
+        if (rune != null) {
+            lore.add("");
+            lore.add("§dРуна: §f" + rune.displayName);
+            lore.add(rune.bonusLore);
+        }
+        lore.add("");
+        lore.add("§eПоместите сферу во вторую руку (F)");
+        lore.add("§8Бонус действует только в левой руке");
+        lore.add("§7Сфера не расходуется");
+        lore.add(rune == null ? "§7Руну можно вставить через наковальню" : "§aРуна уже установлена");
+        lore.add(tier == SphereTier.LEGEND
+                ? "§6Максимальный уровень сферы"
+                : "§7Улучшение: две одинаковые сферы в наковальне");
+        meta.setLore(lore);
 
-        AttributeModifier modifier = new AttributeModifier(
+        meta.getPersistentDataContainer().set(sphereTypeKey, PersistentDataType.STRING, type.key);
+        meta.getPersistentDataContainer().set(sphereTierKey, PersistentDataType.STRING, tier.key);
+        if (rune != null) {
+            meta.getPersistentDataContainer().set(sphereRuneKey, PersistentDataType.STRING, rune.key);
+        }
+
+        meta.addAttributeModifier(type.attribute, new AttributeModifier(
                 new NamespacedKey(plugin, "sphere_" + type.key + "_" + tier.key),
                 type.value(tier),
                 type.operation,
                 EquipmentSlotGroup.OFFHAND
-        );
-        meta.addAttributeModifier(type.attribute, modifier);
-        meta.addItemFlags(ItemFlag.HIDE_ATTRIBUTES);
+        ));
+        if (rune != null) {
+            meta.addAttributeModifier(rune.attribute, new AttributeModifier(
+                    new NamespacedKey(plugin, "sphere_rune_" + rune.key),
+                    rune.value,
+                    rune.operation,
+                    EquipmentSlotGroup.OFFHAND
+            ));
+        }
+        item.setItemMeta(meta);
+        return item;
+    }
+
+    private ItemStack createRuneItem(RuneType rune) {
+        ItemStack item = new ItemStack(rune.material);
+        ItemMeta meta = item.getItemMeta();
+        meta.setMaxStackSize(1);
+        meta.setDisplayName("§d§lРуна " + rune.displayName);
+        meta.setLore(List.of(
+                "§7Магическая руна HolyFake",
+                "",
+                "§fЭффект:",
+                rune.bonusLore,
+                "",
+                "§eПоложите руну вторым предметом в наковальню",
+                "§7Первым предметом должна быть сфера без руны",
+                "§7Руна расходуется при установке"
+        ));
+        meta.getPersistentDataContainer().set(runeItemKey, PersistentDataType.STRING, rune.key);
         item.setItemMeta(meta);
         return item;
     }
@@ -90,11 +133,24 @@ public final class SphereManager implements Listener {
 
     private SphereInfo readSphere(ItemStack item) {
         if (item == null || item.getType().isAir() || !item.hasItemMeta()) return null;
-        String rawType = item.getItemMeta().getPersistentDataContainer().get(typeKey, PersistentDataType.STRING);
-        String rawTier = item.getItemMeta().getPersistentDataContainer().get(tierKey, PersistentDataType.STRING);
-        SphereType type = parseType(rawType);
+        String rawType = item.getItemMeta().getPersistentDataContainer()
+                .get(sphereTypeKey, PersistentDataType.STRING);
+        String rawTier = item.getItemMeta().getPersistentDataContainer()
+                .get(sphereTierKey, PersistentDataType.STRING);
+        String rawRune = item.getItemMeta().getPersistentDataContainer()
+                .get(sphereRuneKey, PersistentDataType.STRING);
+        SphereType type = parseSphereType(rawType);
         SphereTier tier = parseTier(rawTier);
-        return type == null || tier == null ? null : new SphereInfo(type, tier);
+        RuneType rune = rawRune == null ? null : parseRuneType(rawRune);
+        if (type == null || tier == null || (rawRune != null && rune == null)) return null;
+        return new SphereInfo(type, tier, rune);
+    }
+
+    private RuneType readRune(ItemStack item) {
+        if (item == null || item.getType().isAir() || !item.hasItemMeta()) return null;
+        String raw = item.getItemMeta().getPersistentDataContainer()
+                .get(runeItemKey, PersistentDataType.STRING);
+        return parseRuneType(raw);
     }
 
     public void openCatalog(Player player) {
@@ -105,22 +161,25 @@ public final class SphereManager implements Listener {
         SphereType[] types = SphereType.values();
         int[] slots = {10, 11, 12, 13, 14};
         for (int i = 0; i < types.length; i++) {
-            inventory.setItem(slots[i], createSphere(types[i], SphereTier.NORMAL));
+            inventory.setItem(slots[i], createSphere(types[i], SphereTier.NORMAL, null));
         }
 
         ItemStack info = new ItemStack(Material.BOOK);
         ItemMeta meta = info.getItemMeta();
-        meta.setDisplayName("§b§lКак работают сферы?");
+        meta.setDisplayName("§b§lКак работают сферы и руны?");
         meta.setLore(List.of(
-                "§7Положи сферу во вторую руку (клавиша F).",
-                "§7Бонус включится автоматически.",
+                "§7Сфера должна находиться во второй руке (F).",
+                "§7Её бонус включается автоматически.",
                 "§7Убери сферу — бонус отключится.",
                 "",
-                "§eДве одинаковые сферы:",
-                "§7Обычные → Эпическая: §f50 уровней",
-                "§7Эпические → Легендарная: §f60 уровней",
+                "§eУлучшение сферы:",
+                "§7Две одинаковые сферы в наковальне.",
                 "",
-                "§7Сферы не тратятся."
+                "§dУстановка руны:",
+                "§7Сфера в левый слот, руна в правый.",
+                "§7На одной сфере может быть одна руна.",
+                "",
+                "§7Сферы не расходуются при ношении."
         ));
         info.setItemMeta(meta);
         inventory.setItem(22, info);
@@ -139,36 +198,47 @@ public final class SphereManager implements Listener {
         AnvilInventory inventory = event.getInventory();
         ItemStack first = inventory.getFirstItem();
         ItemStack second = inventory.getSecondItem();
-        boolean hasSphere = isSphere(first) || isSphere(second);
-        if (!hasSphere) return;
 
-        if (!isSphere(first) || !isSphere(second)) {
-            event.setResult(null);
-            event.getView().setRepairCost(0);
+        SphereInfo firstSphere = readSphere(first);
+        SphereInfo secondSphere = readSphere(second);
+        RuneType secondRune = readRune(second);
+        RuneType firstRune = readRune(first);
+
+        if (firstSphere == null && secondSphere == null && secondRune == null && firstRune == null) return;
+
+        if (firstSphere != null && secondRune != null && secondSphere == null) {
+            if (firstSphere.rune != null) {
+                event.setResult(null);
+                event.getView().setRepairCost(0);
+                return;
+            }
+            event.setResult(createSphere(firstSphere.type, firstSphere.tier, secondRune));
+            event.getView().setRepairCost(10);
+            event.getView().setMaximumRepairCost(100);
             return;
         }
 
-        SphereInfo left = readSphere(first);
-        SphereInfo right = readSphere(second);
-        if (left == null || right == null || left.type != right.type || left.tier != right.tier) {
-            event.setResult(null);
-            event.getView().setRepairCost(0);
+        if (firstSphere != null && secondSphere != null) {
+            boolean sameSphere = firstSphere.type == secondSphere.type
+                    && firstSphere.tier == secondSphere.tier
+                    && firstSphere.rune == secondSphere.rune;
+            SphereTier next = firstSphere.tier.next();
+            if (!sameSphere || next == null) {
+                event.setResult(null);
+                event.getView().setRepairCost(0);
+                return;
+            }
+            event.setResult(createSphere(firstSphere.type, next, firstSphere.rune));
+            event.getView().setRepairCost(firstSphere.tier.upgradeCost);
+            event.getView().setMaximumRepairCost(100);
             return;
         }
 
-        SphereTier next = left.tier.next();
-        if (next == null) {
-            event.setResult(null);
-            event.getView().setRepairCost(0);
-            return;
-        }
-
-        event.setResult(createSphere(left.type, next));
-        event.getView().setRepairCost(left.tier.upgradeCost);
-        event.getView().setMaximumRepairCost(100);
+        event.setResult(null);
+        event.getView().setRepairCost(0);
     }
 
-    public boolean handleCommand(CommandSender sender, String[] args) {
+    public boolean handleSphereCommand(CommandSender sender, String[] args) {
         if (!sender.hasPermission("alliancecore.spheres.admin")) {
             sender.sendMessage("§cНедостаточно прав.");
             return true;
@@ -184,52 +254,75 @@ public final class SphereManager implements Listener {
             return true;
         }
 
-        SphereType type = parseType(args[2]);
+        SphereType type = parseSphereType(args[2]);
         SphereTier tier = args.length >= 4 ? parseTier(args[3]) : SphereTier.NORMAL;
-        int amount = 1;
-        if (args.length >= 5) {
-            try {
-                amount = Integer.parseInt(args[4]);
-            } catch (NumberFormatException exception) {
-                sender.sendMessage("§cКоличество должно быть числом от 1 до 64.");
-                return true;
-            }
-        }
+        int amount = parseAmount(args, 4, sender);
+        if (amount < 1) return true;
         if (type == null || tier == null) {
-            sender.sendMessage("§cНеизвестный вид или уровень сферы. Используй /sphere help.");
-            return true;
-        }
-        if (amount < 1 || amount > 64) {
-            sender.sendMessage("§cКоличество должно быть от 1 до 64.");
+            sender.sendMessage("§cНеизвестный вид или уровень сферы.");
             return true;
         }
 
-        List<ItemStack> items = new ArrayList<>();
-        for (int i = 0; i < amount; i++) items.add(createSphere(type, tier));
-        for (ItemStack item : items) {
-            Map<Integer, ItemStack> leftovers = target.getInventory().addItem(item);
-            leftovers.values().forEach(stack ->
-                    target.getWorld().dropItemNaturally(target.getLocation(), stack));
-        }
-
+        giveItems(target, createSphere(type, tier, null), amount);
         sender.sendMessage("§aВыдано §f" + amount + " §aпредм. " + tier.color
                 + "Сфера " + type.displayName + " §aигроку §f" + target.getName() + "§a.");
-        target.sendMessage("§d✦ Ты получил " + tier.color + "Сферу " + type.displayName
-                + "§d! Помести её во вторую руку клавишей F.");
+        target.sendMessage("§d✦ Сфера получена! Помести её во вторую руку клавишей F.");
         return true;
     }
 
-    public boolean handleAdminHelp(CommandSender sender) {
+    public boolean handleRuneCommand(CommandSender sender, String[] args) {
         if (!sender.hasPermission("alliancecore.spheres.admin")) {
             sender.sendMessage("§cНедостаточно прав.");
             return true;
         }
-        sender.sendMessage("§e/sphere give <игрок> <health|damage|armor|speed|attack_speed> [normal|epic|legend] [количество]");
-        sender.sendMessage("§7Виды: здоровье, сила, броня, скорость, скорость_атаки.");
+        if (args.length < 3 || !args[0].equalsIgnoreCase("give")) {
+            sender.sendMessage("§e/rune give <игрок> <health|damage|armor|speed|attack_speed> [количество]");
+            return true;
+        }
+
+        Player target = Bukkit.getPlayerExact(args[1]);
+        if (target == null) {
+            sender.sendMessage("§cИгрок должен быть онлайн.");
+            return true;
+        }
+
+        RuneType rune = parseRuneType(args[2]);
+        int amount = parseAmount(args, 3, sender);
+        if (amount < 1) return true;
+        if (rune == null) {
+            sender.sendMessage("§cНеизвестный вид руны.");
+            return true;
+        }
+
+        giveItems(target, createRuneItem(rune), amount);
+        sender.sendMessage("§aВыдано §f" + amount + " §aшт. руны " + rune.displayName
+                + " §aигроку §f" + target.getName() + "§a.");
+        target.sendMessage("§d✦ Ты получил руну " + rune.displayName
+                + "§d! Установи её на сферу через наковальню.");
         return true;
     }
 
-    private SphereType parseType(String input) {
+    private int parseAmount(String[] args, int index, CommandSender sender) {
+        if (args.length <= index) return 1;
+        try {
+            int amount = Integer.parseInt(args[index]);
+            if (amount < 1 || amount > 64) throw new NumberFormatException();
+            return amount;
+        } catch (NumberFormatException exception) {
+            sender.sendMessage("§cКоличество должно быть от 1 до 64.");
+            return -1;
+        }
+    }
+
+    private void giveItems(Player player, ItemStack prototype, int amount) {
+        for (int i = 0; i < amount; i++) {
+            Map<Integer, ItemStack> leftovers = player.getInventory().addItem(prototype.clone());
+            leftovers.values().forEach(stack ->
+                    player.getWorld().dropItemNaturally(player.getLocation(), stack));
+        }
+    }
+
+    private SphereType parseSphereType(String input) {
         if (input == null) return null;
         return switch (input.toLowerCase(Locale.ROOT)) {
             case "health", "heart", "hearts", "здоровье", "сердце", "сердца" -> SphereType.HEALTH;
@@ -241,10 +334,22 @@ public final class SphereManager implements Listener {
         };
     }
 
+    private RuneType parseRuneType(String input) {
+        if (input == null) return null;
+        return switch (input.toLowerCase(Locale.ROOT)) {
+            case "health", "heart", "здоровье", "сердце", "жизнь" -> RuneType.HEALTH;
+            case "damage", "strength", "сила", "урон" -> RuneType.DAMAGE;
+            case "armor", "armour", "броня", "защита" -> RuneType.ARMOR;
+            case "speed", "скорость" -> RuneType.SPEED;
+            case "attack_speed", "attackspeed", "скорость_атаки", "атака" -> RuneType.ATTACK_SPEED;
+            default -> null;
+        };
+    }
+
     private SphereTier parseTier(String input) {
         if (input == null) return null;
         return switch (input.toLowerCase(Locale.ROOT)) {
-            case "normal", "обычная", "обычная", "обычн" -> SphereTier.NORMAL;
+            case "normal", "обычная", "обычн" -> SphereTier.NORMAL;
             case "epic", "эпик", "эпическая" -> SphereTier.EPIC;
             case "legend", "легенда", "легендарная" -> SphereTier.LEGEND;
             default -> null;
@@ -259,15 +364,18 @@ public final class SphereManager implements Listener {
     private static final class SphereInfo {
         private final SphereType type;
         private final SphereTier tier;
-        private SphereInfo(SphereType type, SphereTier tier) {
+        private final RuneType rune;
+
+        private SphereInfo(SphereType type, SphereTier tier, RuneType rune) {
             this.type = type;
             this.tier = tier;
+            this.rune = rune;
         }
     }
 
     private enum SphereTier {
-        NORMAL("normal", "ОБЫЧНАЯ", "§a", 50),
-        EPIC("epic", "ЭПИЧЕСКАЯ", "§5", 60),
+        NORMAL("normal", "ОБЫЧНАЯ", "§a", 25),
+        EPIC("epic", "ЭПИЧЕСКАЯ", "§5", 50),
         LEGEND("legend", "ЛЕГЕНДАРНАЯ", "§6", 0);
 
         private final String key;
@@ -292,29 +400,27 @@ public final class SphereManager implements Listener {
     }
 
     private enum SphereType {
-        HEALTH("health", "Здоровья", "§c", Attribute.MAX_HEALTH,
+        HEALTH("health", "Здоровья", Attribute.MAX_HEALTH,
                 AttributeModifier.Operation.ADD_NUMBER, new double[]{1.0, 2.0, 3.0}),
-        DAMAGE("damage", "Силы", "§e", Attribute.ATTACK_DAMAGE,
+        DAMAGE("damage", "Силы", Attribute.ATTACK_DAMAGE,
                 AttributeModifier.Operation.ADD_NUMBER, new double[]{1.0, 2.0, 3.0}),
-        ARMOR("armor", "Брони", "§b", Attribute.ARMOR,
+        ARMOR("armor", "Брони", Attribute.ARMOR,
                 AttributeModifier.Operation.ADD_NUMBER, new double[]{1.0, 2.0, 3.0}),
-        SPEED("speed", "Скорости", "§a", Attribute.MOVEMENT_SPEED,
+        SPEED("speed", "Скорости", Attribute.MOVEMENT_SPEED,
                 AttributeModifier.Operation.MULTIPLY_SCALAR_1, new double[]{0.10, 0.15, 0.20}),
-        ATTACK_SPEED("attack_speed", "Скорости атаки", "§d", Attribute.ATTACK_SPEED,
+        ATTACK_SPEED("attack_speed", "Скорости атаки", Attribute.ATTACK_SPEED,
                 AttributeModifier.Operation.ADD_NUMBER, new double[]{0.10, 0.20, 0.30});
 
         private final String key;
         private final String displayName;
-        private final String color;
         private final Attribute attribute;
         private final AttributeModifier.Operation operation;
         private final double[] values;
 
-        SphereType(String key, String displayName, String color, Attribute attribute,
+        SphereType(String key, String displayName, Attribute attribute,
                    AttributeModifier.Operation operation, double[] values) {
             this.key = key;
             this.displayName = displayName;
-            this.color = color;
             this.attribute = attribute;
             this.operation = operation;
             this.values = values;
@@ -332,6 +438,38 @@ public final class SphereManager implements Listener {
                 case SPEED -> "§a+" + (tier.ordinal() == 0 ? 10 : tier.ordinal() == 1 ? 15 : 20) + "% к скорости";
                 case ATTACK_SPEED -> "§d+" + (tier.ordinal() + 1) / 10.0 + " к скорости атаки";
             };
+        }
+    }
+
+    private enum RuneType {
+        HEALTH("health", "Жизни", Material.GHAST_TEAR, Attribute.MAX_HEALTH,
+                AttributeModifier.Operation.ADD_NUMBER, 2.0, "§c+1 сердце к максимуму здоровья"),
+        DAMAGE("damage", "Силы", Material.BLAZE_POWDER, Attribute.ATTACK_DAMAGE,
+                AttributeModifier.Operation.ADD_NUMBER, 1.0, "§e+1 к урону"),
+        ARMOR("armor", "Защиты", Material.IRON_INGOT, Attribute.ARMOR,
+                AttributeModifier.Operation.ADD_NUMBER, 1.0, "§b+1 к броне"),
+        SPEED("speed", "Скорости", Material.SUGAR, Attribute.MOVEMENT_SPEED,
+                AttributeModifier.Operation.MULTIPLY_SCALAR_1, 0.05, "§a+5% к скорости"),
+        ATTACK_SPEED("attack_speed", "Быстроты", Material.RABBIT_FOOT, Attribute.ATTACK_SPEED,
+                AttributeModifier.Operation.ADD_NUMBER, 0.1, "§d+0.1 к скорости атаки");
+
+        private final String key;
+        private final String displayName;
+        private final Material material;
+        private final Attribute attribute;
+        private final AttributeModifier.Operation operation;
+        private final double value;
+        private final String bonusLore;
+
+        RuneType(String key, String displayName, Material material, Attribute attribute,
+                 AttributeModifier.Operation operation, double value, String bonusLore) {
+            this.key = key;
+            this.displayName = displayName;
+            this.material = material;
+            this.attribute = attribute;
+            this.operation = operation;
+            this.value = value;
+            this.bonusLore = bonusLore;
         }
     }
 }
