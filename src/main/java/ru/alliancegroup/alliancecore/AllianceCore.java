@@ -195,7 +195,8 @@ public final class AllianceCore extends JavaPlugin implements Listener {
     public void onStanTeleport(PlayerTeleportEvent event) {
         PlayerTeleportEvent.TeleportCause cause = event.getCause();
         if (cause != PlayerTeleportEvent.TeleportCause.ENDER_PEARL
-                && cause != PlayerTeleportEvent.TeleportCause.CHORUS_FRUIT) return;
+                && cause != PlayerTeleportEvent.TeleportCause.CHORUS_FRUIT
+                && cause != PlayerTeleportEvent.TeleportCause.CONSUMABLE_EFFECT) return;
         if (!isInsideActiveStan(event.getFrom())
                 && (event.getTo() == null || !isInsideActiveStan(event.getTo()))) return;
         event.setCancelled(true);
