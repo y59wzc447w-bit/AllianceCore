@@ -12,6 +12,9 @@ import org.bukkit.command.Command;
 import org.bukkit.command.CommandSender;
 import org.bukkit.configuration.ConfigurationSection;
 import org.bukkit.entity.Player;
+import org.bukkit.Particle;
+import org.bukkit.Sound;
+import org.bukkit.entity.EnderPearl;
 import org.bukkit.entity.TextDisplay;
 import org.bukkit.entity.TNTPrimed;
 import org.bukkit.entity.Display;
@@ -23,7 +26,10 @@ import org.bukkit.event.block.BlockPlaceEvent;
 import org.bukkit.event.block.BlockBreakEvent;
 import org.bukkit.event.block.BlockExplodeEvent;
 import org.bukkit.event.entity.EntityExplodeEvent;
+import org.bukkit.event.entity.ProjectileLaunchEvent;
 import org.bukkit.event.player.PlayerInteractEvent;
+import org.bukkit.event.player.PlayerItemConsumeEvent;
+import org.bukkit.event.player.PlayerTeleportEvent;
 import org.bukkit.event.block.Action;
 import org.bukkit.event.player.PlayerJoinEvent;
 import org.bukkit.event.player.PlayerRespawnEvent;
@@ -31,10 +37,14 @@ import org.bukkit.event.player.AsyncPlayerChatEvent;
 import org.bukkit.inventory.Inventory;
 import org.bukkit.inventory.InventoryHolder;
 import org.bukkit.inventory.ItemStack;
+import org.bukkit.inventory.EquipmentSlot;
+import org.bukkit.inventory.ShapedRecipe;
 import org.bukkit.inventory.meta.ItemMeta;
 import org.bukkit.inventory.meta.Damageable;
 import org.bukkit.plugin.RegisteredServiceProvider;
 import org.bukkit.plugin.java.JavaPlugin;
+import org.bukkit.potion.PotionEffect;
+import org.bukkit.potion.PotionEffectType;
 
 import java.util.*;
 
@@ -49,11 +59,14 @@ public final class AllianceCore extends JavaPlugin implements Listener {
     private static final int TITLE_CASE_PRICE = 50;
     private final Set<UUID> openingTitleCases = new HashSet<>();
     private final Set<UUID> mutedPlayers = java.util.concurrent.ConcurrentHashMap.newKeySet();
+    private final List<StanZone> activeStanZones = new ArrayList<>();
 
     @Override public void onEnable() {
         saveDefaultConfig();
         loadMutedPlayers();
         migrateLegacyTabConfig();
+        registerStanRecipe();
+        Bukkit.getScheduler().runTaskTimer(this, this::tickStanZones, 10L, 10L);
         getServer().getPluginManager().registerEvents(this, this);
         tabManager = new TabManager(this); tabManager.start();
         if (Bukkit.getPluginManager().getPlugin("Vault") != null) {
@@ -85,7 +98,223 @@ public final class AllianceCore extends JavaPlugin implements Listener {
             getLogger().info("Migrated old AllianceGroup TAB config to HolyFake.");
         }
     }
-    @Override public void onDisable() { saveConfig(); }
+    @Override public void onDisable() {
+        activeStanZones.clear();
+        saveConfig();
+    }
+
+    private NamespacedKey stanItemKey() {
+        return new NamespacedKey(this, "holyfake_stan");
+    }
+
+    private ItemStack createStanItem() {
+        ItemStack item = new ItemStack(Material.HEAVY_CORE);
+        ItemMeta meta = item.getItemMeta();
+        meta.setDisplayName("§b§lСтан");
+        meta.setLore(List.of(
+                "§7Куб 30×30×30",
+                "§7Длительность: §f15 секунд",
+                "§7Блокирует жемчуг и хорусы",
+                "§7Замедляет противников внутри",
+                "§eПКМ — активировать"
+        ));
+        meta.getPersistentDataContainer().set(stanItemKey(), PersistentDataType.BYTE, (byte) 1);
+        item.setItemMeta(meta);
+        return item;
+    }
+
+    private boolean isStanItem(ItemStack item) {
+        if (item == null || item.getType() == Material.AIR || !item.hasItemMeta()) return false;
+        Byte marker = item.getItemMeta().getPersistentDataContainer().get(stanItemKey(), PersistentDataType.BYTE);
+        return marker != null && marker == (byte) 1;
+    }
+
+    private void registerStanRecipe() {
+        NamespacedKey key = new NamespacedKey(this, "stan_recipe");
+        Bukkit.removeRecipe(key);
+        ShapedRecipe recipe = new ShapedRecipe(key, createStanItem());
+        recipe.shape("SBS", "STS", "SBS");
+        recipe.setIngredient('S', Material.SPIDER_EYE);
+        recipe.setIngredient('B', Material.BLAZE_POWDER);
+        recipe.setIngredient('T', Material.TNT);
+        Bukkit.addRecipe(recipe);
+    }
+
+    private void activateStan(Player player) {
+        Location center = player.getLocation();
+        StanZone zone = new StanZone(
+                center.getWorld(),
+                center.getX(),
+                center.getY() + 1.0,
+                center.getZ(),
+                player.getUniqueId(),
+                System.currentTimeMillis() + 15_000L
+        );
+        activeStanZones.add(zone);
+        player.getWorld().playSound(center, Sound.BLOCK_BEACON_ACTIVATE, 1.0f, 0.8f);
+        player.sendMessage("§b§lСтан §fактивирован! §7Куб 30×30×30 на 15 секунд.");
+        player.sendMessage("§7Внутри зоны нельзя использовать жемчуг и хорусы.");
+    }
+
+    @EventHandler(ignoreCancelled = true)
+    public void onStanUse(PlayerInteractEvent event) {
+        if (event.getHand() != EquipmentSlot.HAND) return;
+        if (event.getAction() != Action.RIGHT_CLICK_AIR && event.getAction() != Action.RIGHT_CLICK_BLOCK) return;
+        ItemStack held = event.getItem();
+        if (!isStanItem(held)) return;
+
+        event.setCancelled(true);
+        Player player = event.getPlayer();
+        if (held.getAmount() <= 1) {
+            player.getInventory().setItemInMainHand(new ItemStack(Material.AIR));
+        } else {
+            held.setAmount(held.getAmount() - 1);
+        }
+        activateStan(player);
+    }
+
+    @EventHandler(ignoreCancelled = true)
+    public void onStanProjectileLaunch(ProjectileLaunchEvent event) {
+        if (!(event.getEntity() instanceof EnderPearl pearl)) return;
+        if (!(pearl.getShooter() instanceof Player player)) return;
+        if (isInsideActiveStan(player.getLocation())) {
+            event.setCancelled(true);
+            player.sendMessage("§cВнутри Стана нельзя использовать эндер-жемчуг!");
+        }
+    }
+
+    @EventHandler(ignoreCancelled = true)
+    public void onStanConsume(PlayerItemConsumeEvent event) {
+        if (event.getItem().getType() != Material.CHORUS_FRUIT) return;
+        if (!isInsideActiveStan(event.getPlayer().getLocation())) return;
+        event.setCancelled(true);
+        event.getPlayer().sendMessage("§cВнутри Стана нельзя использовать хорусы!");
+    }
+
+    @EventHandler(ignoreCancelled = true)
+    public void onStanTeleport(PlayerTeleportEvent event) {
+        PlayerTeleportEvent.TeleportCause cause = event.getCause();
+        if (cause != PlayerTeleportEvent.TeleportCause.ENDER_PEARL
+                && cause != PlayerTeleportEvent.TeleportCause.CHORUS_FRUIT) return;
+        if (!isInsideActiveStan(event.getFrom())
+                && (event.getTo() == null || !isInsideActiveStan(event.getTo()))) return;
+        event.setCancelled(true);
+        event.getPlayer().sendMessage("§cСтан блокирует телепортацию жемчугом и хорусом!");
+    }
+
+    private boolean isInsideActiveStan(Location location) {
+        if (location == null || location.getWorld() == null) return false;
+        long now = System.currentTimeMillis();
+        for (StanZone zone : activeStanZones) {
+            if (zone.expiresAtMillis > now && zone.contains(location)) return true;
+        }
+        return false;
+    }
+
+    private void tickStanZones() {
+        long now = System.currentTimeMillis();
+        Iterator<StanZone> iterator = activeStanZones.iterator();
+        while (iterator.hasNext()) {
+            StanZone zone = iterator.next();
+            if (now >= zone.expiresAtMillis || zone.world == null) {
+                Player owner = Bukkit.getPlayer(zone.owner);
+                if (owner != null) owner.sendMessage("§7Стан рассеялся.");
+                if (zone.world != null) zone.world.playSound(
+                        new Location(zone.world, zone.centerX, zone.centerY, zone.centerZ),
+                        Sound.BLOCK_BEACON_DEACTIVATE, 0.7f, 1.2f
+                );
+                iterator.remove();
+                continue;
+            }
+
+            drawStanBoundary(zone);
+            for (Player target : zone.world.getPlayers()) {
+                if (!zone.contains(target.getLocation())) continue;
+                if (!target.getUniqueId().equals(zone.owner)) {
+                    target.addPotionEffect(new PotionEffect(
+                            PotionEffectType.SLOWNESS, 25, 1, true, false, false
+                    ), true);
+                }
+            }
+        }
+    }
+
+    private void drawStanBoundary(StanZone zone) {
+        double x1 = zone.centerX - 15.0;
+        double x2 = zone.centerX + 15.0;
+        double y1 = zone.centerY - 15.0;
+        double y2 = zone.centerY + 15.0;
+        double z1 = zone.centerZ - 15.0;
+        double z2 = zone.centerZ + 15.0;
+
+        drawStanLine(zone.world, x1, y1, z1, x2, y1, z1);
+        drawStanLine(zone.world, x2, y1, z1, x2, y1, z2);
+        drawStanLine(zone.world, x2, y1, z2, x1, y1, z2);
+        drawStanLine(zone.world, x1, y1, z2, x1, y1, z1);
+
+        drawStanLine(zone.world, x1, y2, z1, x2, y2, z1);
+        drawStanLine(zone.world, x2, y2, z1, x2, y2, z2);
+        drawStanLine(zone.world, x2, y2, z2, x1, y2, z2);
+        drawStanLine(zone.world, x1, y2, z2, x1, y2, z1);
+
+        drawStanLine(zone.world, x1, y1, z1, x1, y2, z1);
+        drawStanLine(zone.world, x2, y1, z1, x2, y2, z1);
+        drawStanLine(zone.world, x2, y1, z2, x2, y2, z2);
+        drawStanLine(zone.world, x1, y1, z2, x1, y2, z2);
+    }
+
+    private void drawStanLine(World world, double x1, double y1, double z1,
+                              double x2, double y2, double z2) {
+        for (int step = 0; step <= 15; step++) {
+            double progress = step / 15.0;
+            world.spawnParticle(
+                    Particle.SOUL_FIRE_FLAME,
+                    x1 + (x2 - x1) * progress,
+                    y1 + (y2 - y1) * progress,
+                    z1 + (z2 - z1) * progress,
+                    1, 0, 0, 0, 0
+            );
+        }
+    }
+
+    private static final class StanZone {
+        private final World world;
+        private final double centerX;
+        private final double centerY;
+        private final double centerZ;
+        private final double minX;
+        private final double maxX;
+        private final double minY;
+        private final double maxY;
+        private final double minZ;
+        private final double maxZ;
+        private final UUID owner;
+        private final long expiresAtMillis;
+
+        private StanZone(World world, double centerX, double centerY, double centerZ,
+                         UUID owner, long expiresAtMillis) {
+            this.world = world;
+            this.centerX = centerX;
+            this.centerY = centerY;
+            this.centerZ = centerZ;
+            this.minX = centerX - 15.0;
+            this.maxX = centerX + 15.0;
+            this.minY = centerY - 15.0;
+            this.maxY = centerY + 15.0;
+            this.minZ = centerZ - 15.0;
+            this.maxZ = centerZ + 15.0;
+            this.owner = owner;
+            this.expiresAtMillis = expiresAtMillis;
+        }
+
+        private boolean contains(Location location) {
+            return location.getWorld() == world
+                    && location.getX() >= minX && location.getX() <= maxX
+                    && location.getY() >= minY && location.getY() <= maxY
+                    && location.getZ() >= minZ && location.getZ() <= maxZ;
+        }
+    }
+
 
     private void sendResourcePack(Player player) {
         String url = getConfig().getString("resource-pack.url", "https://github.com/y59wzc447w-bit/AllianceCore/releases/latest/download/HolyFake-ResourcePack.zip").trim();
@@ -665,6 +894,41 @@ public final class AllianceCore extends JavaPlugin implements Listener {
  
     @Override public boolean onCommand(CommandSender sender, Command command, String label, String[] args) {
         String name=command.getName().toLowerCase(Locale.ROOT);
+        if (name.equals("stan")) {
+            if (!sender.hasPermission("alliancecore.stan.admin")) {
+                sender.sendMessage("§cНедостаточно прав.");
+                return true;
+            }
+            if (args.length < 2 || !args[0].equalsIgnoreCase("give")) {
+                sender.sendMessage("§e/stan give <игрок> [количество]");
+                return true;
+            }
+            Player target = Bukkit.getPlayerExact(args[1]);
+            if (target == null) {
+                sender.sendMessage("§cИгрок должен быть онлайн.");
+                return true;
+            }
+            int amount = 1;
+            if (args.length >= 3) {
+                try {
+                    amount = Integer.parseInt(args[2]);
+                } catch (NumberFormatException ex) {
+                    sender.sendMessage("§cКоличество должно быть числом от 1 до 64.");
+                    return true;
+                }
+            }
+            if (amount < 1 || amount > 64) {
+                sender.sendMessage("§cКоличество должно быть от 1 до 64.");
+                return true;
+            }
+            ItemStack item = createStanItem();
+            item.setAmount(amount);
+            Map<Integer, ItemStack> leftovers = target.getInventory().addItem(item);
+            leftovers.values().forEach(stack -> target.getWorld().dropItemNaturally(target.getLocation(), stack));
+            sender.sendMessage("§aВыдано §b" + amount + " §aпредм. §bСтан §aигроку §f" + target.getName() + "§a.");
+            target.sendMessage("§bТы получил предмет §lСтан§b! ПКМ для активации.");
+            return true;
+        }
         if(name.equals("rtp")) {
             if(!(sender instanceof Player p)){sender.sendMessage("Команда только для игрока.");return true;}
             World world=p.getWorld();
