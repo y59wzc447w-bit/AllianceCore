@@ -68,6 +68,7 @@ public final class AllianceCore extends JavaPlugin implements Listener {
     private final List<StanZone> activeStanZones = new ArrayList<>();
     private final Map<UUID, Long> activeEchoShields = new HashMap<>();
     private final Map<UUID, Long> echoCooldowns = new HashMap<>();
+    private SphereManager sphereManager;
 
     @Override public void onEnable() {
         saveDefaultConfig();
@@ -75,6 +76,8 @@ public final class AllianceCore extends JavaPlugin implements Listener {
         migrateLegacyTabConfig();
         registerStanRecipe();
         registerEchoRecipe();
+        sphereManager = new SphereManager(this);
+        sphereManager.register();
         Bukkit.getScheduler().runTaskTimer(this, () -> {
             tickStanZones();
             tickEchoShields();
@@ -286,6 +289,18 @@ public final class AllianceCore extends JavaPlugin implements Listener {
         addCreativeCatalogItem(holder, 11, createEchoCrystalItem());
         addCreativeCatalogItem(holder, 13, createDynamitGItem());
         addCreativeCatalogItem(holder, 14, createCrystalStarItem());
+        if (sphereManager != null) {
+            addCreativeCatalogItem(holder, 0, sphereManager.createSphere("health", "normal"));
+            addCreativeCatalogItem(holder, 1, sphereManager.createSphere("damage", "normal"));
+            addCreativeCatalogItem(holder, 2, sphereManager.createSphere("armor", "normal"));
+            addCreativeCatalogItem(holder, 3, sphereManager.createSphere("speed", "normal"));
+            addCreativeCatalogItem(holder, 5, sphereManager.createSphere("attack_speed", "normal"));
+            addCreativeCatalogItem(holder, 6, sphereManager.createRune("health"));
+            addCreativeCatalogItem(holder, 7, sphereManager.createRune("damage"));
+            addCreativeCatalogItem(holder, 8, sphereManager.createRune("armor"));
+            addCreativeCatalogItem(holder, 9, sphereManager.createRune("speed"));
+            addCreativeCatalogItem(holder, 17, sphereManager.createRune("attack_speed"));
+        }
 
         ItemStack trapkiItem = createTrapkiCatalogItem();
         if (trapkiItem != null) {
@@ -1134,6 +1149,20 @@ public final class AllianceCore extends JavaPlugin implements Listener {
  
     @Override public boolean onCommand(CommandSender sender, Command command, String label, String[] args) {
         String name=command.getName().toLowerCase(Locale.ROOT);
+        if (name.equals("spheres")) {
+            if (!(sender instanceof Player player)) {
+                sender.sendMessage("Эту команду может выполнить только игрок.");
+                return true;
+            }
+            sphereManager.openCatalog(player);
+            return true;
+        }
+        if (name.equals("sphere")) {
+            return sphereManager.handleSphereCommand(sender, args);
+        }
+        if (name.equals("rune")) {
+            return sphereManager.handleRuneCommand(sender, args);
+        }
         if (name.equals("items")) {
             if (!(sender instanceof Player player)) {
                 sender.sendMessage("Эту команду может выполнить только игрок.");
