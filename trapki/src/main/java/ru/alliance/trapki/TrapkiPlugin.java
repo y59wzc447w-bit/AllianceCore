@@ -765,6 +765,14 @@ public final class TrapkiPlugin extends JavaPlugin implements Listener, CommandE
         return marker != null && marker == (byte) 1;
     }
 
+    /**
+     * Public API for other HolyFake plugins to obtain the real marked Trapki item.
+     * The returned stack keeps this plugin's PersistentDataContainer marker.
+     */
+    public ItemStack createCreativeCatalogItem() {
+        return createTrapkiItem(1);
+    }
+
     private ItemStack createTrapkiItem(int amount) {
         Material itemMaterial = Material.matchMaterial(getConfig().getString("item-material", "PRISMARINE_SHARD"));
         if (itemMaterial == null || itemMaterial.isAir() || !itemMaterial.isItem()) {
